@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 
 import anyio
 import pytest
+import wrapt
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from example.gen.connectrpc.eliza.v1.eliza_connect import (
@@ -221,3 +222,41 @@ def test_entrypoint_auto_instruments() -> None:
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_instrument_cycle_before_import(
+    monkeypatch: pytest.MonkeyPatch,
+    tracer_provider: TracerProvider,
+    span_exporter: InMemorySpanExporter,
+) -> None:
+    def send_request() -> None:
+        app = ElizaServiceWSGIApplication(ElizaServiceTestSync())
+        client = ElizaServiceClientSync(
+            "http://localhost", http_client=SyncClient(transport=WSGITransport(app))
+        )
+        client.say(SayRequest(sentence="Hi"))
+
+    # With the modules out of sys.modules, wrapt stores the post-import hooks
+    # until notify_module_loaded runs them, as an import would.
+    client_module = sys.modules["connectrpc.client"]
+    server_module = sys.modules["connectrpc.server"]
+    monkeypatch.delitem(sys.modules, "connectrpc.client")
+    monkeypatch.delitem(sys.modules, "connectrpc.server")
+
+    instrumentor = ConnectInstrumentor()
+    try:
+        instrumentor.instrument(tracer_provider=tracer_provider)
+        instrumentor.uninstrument()
+        instrumentor.instrument(tracer_provider=tracer_provider)
+        monkeypatch.setitem(sys.modules, "connectrpc.client", client_module)
+        wrapt.notify_module_loaded(client_module)
+        send_request()
+        assert [s.kind for s in span_exporter.get_finished_spans()] == [SpanKind.CLIENT]
+    finally:
+        instrumentor.uninstrument()
+
+    span_exporter.clear()
+    monkeypatch.setitem(sys.modules, "connectrpc.server", server_module)
+    wrapt.notify_module_loaded(server_module)
+    send_request()
+    assert span_exporter.get_finished_spans() == ()
