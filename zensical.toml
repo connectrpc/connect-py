@@ -1,5 +1,5 @@
 [project]
-site_name = "connectrpc"
+site_name = "Connect for Python"
 site_url = "https://connectrpc.github.io/connect-py/"
 site_description = "The Python implementation of Connect: Protobuf RPC that works"
 site_author = "Connect Authors"
