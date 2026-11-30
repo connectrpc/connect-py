@@ -17,7 +17,7 @@ from .code import Code
 from .errors import ConnectError
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Container, Iterable
+    from collections.abc import Container, Iterable
 
     from asgiref.typing import (
         ASGIReceiveCallable,
@@ -154,7 +154,7 @@ async def upgrade_websocket(
     endpoints: Container[str],
     codecs: Iterable[str],
     read_max_bytes: int | None,
-    allowed_origins: Collection[str] = (),
+    allowed_origins: Container[str] = frozenset(),
     allowed_headers: Container[str] = frozenset(),
     server_timeout: float | None = None,
 ) -> WebSocketStream | None:
@@ -355,24 +355,9 @@ async def upgrade_websocket(
     )
 
 
-def _origin_allowed(origin: str, patterns: Collection[str]) -> bool:
-    """Match the Origin's host and port against lowercase allowed patterns.
-
-    Like the same-origin check, the comparison ignores the scheme and does
-    not normalize default ports.
-    """
-    if "*" in patterns:
-        # Covers even an opaque "null" origin, which never parses as a host.
-        return True
-    _, sep, authority = origin.partition("://")
-    if not sep:
-        return False
-    authority = authority.lower()
-    return any(
-        authority == pattern
-        or (pattern.startswith("*") and authority.endswith(pattern[1:]))
-        for pattern in patterns
-    )
+def _origin_allowed(origin: str, allowed_origins: Container[str]) -> bool:
+    """Compare the Origin header exactly with the allowed origins, as CORS does."""
+    return "*" in allowed_origins or origin in allowed_origins
 
 
 def _same_origin(origin: str, host: str | None) -> bool:

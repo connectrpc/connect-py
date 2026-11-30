@@ -97,22 +97,24 @@ def _rpc_messages() -> list[dict[str, Any]]:
     [
         # A handshake without an Origin header is not from a browser.
         (None, (), True),
+        # The same-origin check compares hosts and ignores the scheme.
         ("https://example.com", (), True),
+        ("http://example.com", (), True),
         ("https://evil.example.org", (), False),
-        ("https://app.example.org", ("app.example.org",), True),
-        # The comparison ignores scheme and case, but the port must match
-        # exactly as written.
-        ("http://App.example.ORG", ("app.EXAMPLE.org",), True),
-        ("https://app.example.org:8443", ("app.example.org",), False),
-        ("https://app.example.org:8443", ("app.example.org:8443",), True),
-        ("https://sub.app.example.org", ("*.example.org",), True),
-        # A domain wildcard does not match the apex domain itself.
-        ("https://example.org", ("*.example.org",), False),
+        # An allowed origin is compared exactly with the Origin header, as in
+        # CORS, including the scheme, the port, and case.
+        ("https://app.example.org", ("https://app.example.org",), True),
+        ("http://app.example.org", ("https://app.example.org",), False),
+        ("https://app.example.org:8443", ("https://app.example.org",), False),
+        ("https://app.example.org:8443", ("https://app.example.org:8443",), True),
+        ("https://App.example.org", ("https://app.example.org",), False),
+        ("https://app.example.org", ("app.example.org",), False),
+        ("https://app.example.org", ("https://other.example.org",), False),
+        # Only "*" is special, and it allows any origin.
+        ("https://sub.example.org", ("https://*.example.org",), False),
         ("https://anything.example.net", ("*",), True),
         ("null", ("*",), True),
-        ("null", ("example.org",), False),
-        ("https://[2001:db8::1]:8443", ("[2001:db8::1]:8443",), True),
-        ("https://app.example.org", ("other.example.org",), False),
+        ("null", ("https://example.org",), False),
     ],
 )
 @pytest.mark.anyio
@@ -152,28 +154,6 @@ async def test_websocket_origin_check(
             {"type": "websocket.http.response.start", "status": 403, "headers": []},
             {"type": "websocket.http.response.body", "body": b""},
         ]
-
-
-@pytest.mark.parametrize(
-    "pattern",
-    [
-        "foo.*.com",
-        "*x.example.com",
-        "example.*",
-        # A copied CORS origin with a scheme would never match the compared
-        # authority, so it is rejected rather than silently refusing every
-        # handshake.
-        "https://app.example.com",
-        "app.example.com/",
-    ],
-)
-def test_invalid_allowed_origin_pattern(pattern: str) -> None:
-    with pytest.raises(ValueError, match="websocket_allowed_origins"):
-        HaberdasherASGIApplication(
-            _FixedHaberdasher(),
-            protocols=_PROTOCOLS,
-            websocket_allowed_origins=(pattern,),
-        )
 
 
 async def _run(
@@ -284,13 +264,12 @@ async def test_websocket_accepts_tab_in_metadata() -> None:
 
 @pytest.mark.anyio
 async def test_allowed_origins_accepts_generator() -> None:
-    # The patterns are validated and then matched against, so a one-shot
-    # iterable must not be exhausted by the validation.
+    # A one-shot iterable is read once, when the application is created.
     service = _FixedHaberdasher()
     app = HaberdasherASGIApplication(
         service,
         protocols=_PROTOCOLS,
-        websocket_allowed_origins=(p for p in ["app.example.org"]),
+        websocket_allowed_origins=(p for p in ["https://app.example.org"]),
     )
     connection = _Connection(_rpc_messages(), hang=True)
 

@@ -360,13 +360,12 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
             timeout: The maximum time to handle a request in seconds. A request from the
                 client with a shorter timeout uses the client's timeout. If unset,
                 requests are only limited by the client's timeout.
-            websocket_allowed_origins: Host patterns permitted to open cross-origin
-                Connect-over-WebSocket streams, matched case-insensitively against
-                the host and port of the handshake's Origin header exactly as
-                written, ignoring only the scheme: an exact value such as
-                "app.example.com" or "app.example.com:8443", a "*.example.com"
-                domain wildcard, or "*" to allow any origin. A handshake from the
-                same host as the Host header is always permitted.
+            websocket_allowed_origins: Origins permitted to open cross-origin
+                Connect-over-WebSocket streams, as in CORS: each is compared exactly
+                with the handshake's Origin header, such as
+                "https://app.example.com", and "*" allows any origin. A handshake
+                from the same host as the Host header, or without an Origin header,
+                is always permitted.
             websocket_allowed_headers: Header names a Connect-over-WebSocket client
                 may send in its Leading-Metadata message, the first WebSocket
                 message, matched case-insensitively. A listed name's values replace a
@@ -406,26 +405,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         codecs = codecs if codecs is not None else get_default_codecs()
         self._codecs = {codec.name(): codec for codec in codecs}
         self._protocols = resolve_protocols(protocols)
-        origin_patterns = tuple(websocket_allowed_origins)
-        for pattern in origin_patterns:
-            if (
-                "/" in pattern
-                or "*" in pattern[1:]
-                or (
-                    pattern.startswith("*")
-                    and pattern != "*"
-                    and not pattern.startswith("*.")
-                )
-            ):
-                msg = (
-                    f"websocket_allowed_origins pattern '{pattern}' must be a "
-                    "host without a scheme, a '*.example.com' domain wildcard, "
-                    "or '*'"
-                )
-                raise ValueError(msg)
-        self._websocket_allowed_origins = tuple(
-            pattern.lower() for pattern in origin_patterns
-        )
+        self._websocket_allowed_origins = frozenset(websocket_allowed_origins)
         self._websocket_allowed_headers = resolve_allowed_headers(
             websocket_allowed_headers
         )
