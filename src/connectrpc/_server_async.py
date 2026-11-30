@@ -365,7 +365,9 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                 with the handshake's Origin header, such as
                 "https://app.example.com", and "*" allows any origin. A handshake
                 from the same host as the Host header, or without an Origin header,
-                is always permitted.
+                is always permitted. Unlike typical CORS, "*" does not prevent the
+                browser from sending cookies or other credentials. It should only
+                be used if using explicit credentials in metadata such as a bearer token.
             websocket_allowed_headers: Header names a Connect-over-WebSocket client
                 may send in its Leading-Metadata message, the first WebSocket
                 message, matched case-insensitively. A listed name's values replace a

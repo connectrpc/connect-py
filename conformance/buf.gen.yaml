@@ -1,6 +1,10 @@
 version: v2
 inputs:
-  - module: buf.build/connectrpc/conformance:v1.0.4
+  # TODO: Switch back to the BSR module once a release includes the
+  # Connect-over-WebSocket protos.
+  - git_repo: https://github.com/connectrpc/conformance.git
+    ref: f67cffae6f6d4a6109542792759cdefbcb9d5c58
+    subdir: proto
 clean: true
 plugins:
   - local: protoc-gen-py

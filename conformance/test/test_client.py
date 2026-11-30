@@ -34,6 +34,8 @@ _skipped_tests = [
     "--skip",
     "**/Protocol:PROTOCOL_CONNECT_WEBSOCKET/**",
     "--skip",
+    "WebSocket Client After End of Stream/**",
+    "--skip",
     "WebSocket Client Proto Framing/**",
     "--skip",
     "WebSocket Client Unexpected Responses/**",

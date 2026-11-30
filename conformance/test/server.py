@@ -441,22 +441,18 @@ read_max_bytes = os.getenv("READ_MAX_BYTES")
 if read_max_bytes is not None:
     read_max_bytes = int(read_max_bytes)
 
+# The runner sends the names the server's allow list must hold exactly.
+websocket_allowed_headers = tuple(
+    name for name in os.getenv("WEBSOCKET_ALLOWED_HEADERS", "").split(",") if name
+)
+
 asgi_app = ConformanceServiceASGIApplication(
     TestService(),
     protocols=tuple(ProtocolType),
     read_max_bytes=read_max_bytes,
     compressions=(GzipCompression(), ZstdCompression(), BrotliCompression()),
     codecs=(proto_binary_codec(), proto_json_codec(_REGISTRY)),
-    # The request headers the conformance suites and the reference client
-    # send in a WebSocket client's Leading-Metadata message.
-    websocket_allowed_headers=(
-        "user-agent",
-        "x-conformance-test",
-        "x-empty",
-        "x-test",
-        "x-test-bin",
-        "x-test-case-name",
-    ),
+    websocket_allowed_headers=websocket_allowed_headers,
 )
 wsgi_app = ConformanceServiceWSGIApplication(
     TestServiceSync(),
@@ -475,6 +471,7 @@ def _server_env(request: ServerCompatRequest) -> dict[str, str]:
     }
     if request.message_receive_limit:
         env["READ_MAX_BYTES"] = str(request.message_receive_limit)
+    env["WEBSOCKET_ALLOWED_HEADERS"] = ",".join(request.websocket_allowed_headers)
     return env
 
 
@@ -679,6 +676,9 @@ async def serve_pyvoy(
     async def start():
         # Currently explicit env not accepted but it's safe to set it here.
         os.environ["READ_MAX_BYTES"] = str(request.message_receive_limit)
+        os.environ["WEBSOCKET_ALLOWED_HEADERS"] = ",".join(
+            request.websocket_allowed_headers
+        )
         async with PyvoyServer(
             app,
             port=0,

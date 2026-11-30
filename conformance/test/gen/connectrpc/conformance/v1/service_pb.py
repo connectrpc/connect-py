@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Literal, NoReturn, TYPE_CHECKING, TypeAlias
 
-from protobuf import Message
+from protobuf import Enum, Message
 from protobuf._codegen import file_desc
 from protobuf.wkt.google.protobuf import any_pb
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .config_pb import Code, Compression
 
 
-_UnaryResponseDefinitionFields: TypeAlias = Literal["response_headers", "response_data", "error", "response_trailers", "response_delay_ms", "raw_response"]
+_UnaryResponseDefinitionFields: TypeAlias = Literal["response_headers", "response_data", "error", "response_trailers", "response_delay_ms", "raw_response", "raw_websocket_response"]
 
 class UnaryResponseDefinition(Message[_UnaryResponseDefinitionFields]):
     """
@@ -68,9 +68,19 @@ class UnaryResponseDefinition(Message[_UnaryResponseDefinitionFields]):
             ```proto
             optional connectrpc.conformance.v1.RawHTTPResponse raw_response = 5;
             ```
+        raw_websocket_response:
+            This field is only used by the reference server. If you are implementing a
+            server under test, you can ignore this field or respond with an error if the
+            server receives a request where it is set.
+
+            It is the PROTOCOL_CONNECT_WEBSOCKET counterpart of raw_response.
+
+            ```proto
+            optional connectrpc.conformance.v1.RawWebSocketResponse raw_websocket_response = 7;
+            ```
     """
 
-    __slots__ = ("response_headers", "response_trailers", "response_delay_ms", "raw_response", "response")
+    __slots__ = ("response_headers", "response_trailers", "response_delay_ms", "raw_response", "raw_websocket_response", "response")
 
     if TYPE_CHECKING:
 
@@ -82,6 +92,7 @@ class UnaryResponseDefinition(Message[_UnaryResponseDefinitionFields]):
             response_trailers: list[Header] | None = None,
             response_delay_ms: int = 0,
             raw_response: RawHTTPResponse | None = None,
+            raw_websocket_response: RawWebSocketResponse | None = None,
         ) -> None:
             pass
 
@@ -90,8 +101,9 @@ class UnaryResponseDefinition(Message[_UnaryResponseDefinitionFields]):
         response_trailers: list[Header]
         response_delay_ms: int
         raw_response: RawHTTPResponse | None
+        raw_websocket_response: RawWebSocketResponse | None
 
-_StreamResponseDefinitionFields: TypeAlias = Literal["response_headers", "response_data", "response_delay_ms", "error", "response_trailers", "raw_response"]
+_StreamResponseDefinitionFields: TypeAlias = Literal["response_headers", "response_data", "response_delay_ms", "error", "response_trailers", "raw_response", "raw_websocket_response"]
 
 class StreamResponseDefinition(Message[_StreamResponseDefinitionFields]):
     """
@@ -147,9 +159,19 @@ class StreamResponseDefinition(Message[_StreamResponseDefinitionFields]):
             ```proto
             optional connectrpc.conformance.v1.RawHTTPResponse raw_response = 6;
             ```
+        raw_websocket_response:
+            This field is only used by the reference server. If you are implementing a
+            server under test, you can ignore this field or respond with an error if the
+            server receives a request where it is set.
+
+            It is the PROTOCOL_CONNECT_WEBSOCKET counterpart of raw_response.
+
+            ```proto
+            optional connectrpc.conformance.v1.RawWebSocketResponse raw_websocket_response = 7;
+            ```
     """
 
-    __slots__ = ("response_headers", "response_data", "response_delay_ms", "error", "response_trailers", "raw_response")
+    __slots__ = ("response_headers", "response_data", "response_delay_ms", "error", "response_trailers", "raw_response", "raw_websocket_response")
 
     if TYPE_CHECKING:
 
@@ -162,6 +184,7 @@ class StreamResponseDefinition(Message[_StreamResponseDefinitionFields]):
             error: Error | None = None,
             response_trailers: list[Header] | None = None,
             raw_response: RawHTTPResponse | None = None,
+            raw_websocket_response: RawWebSocketResponse | None = None,
         ) -> None:
             pass
 
@@ -171,6 +194,7 @@ class StreamResponseDefinition(Message[_StreamResponseDefinitionFields]):
         error: Error | None
         response_trailers: list[Header]
         raw_response: RawHTTPResponse | None
+        raw_websocket_response: RawWebSocketResponse | None
 
 _UnaryRequestFields: TypeAlias = Literal["response_definition", "request_data"]
 
@@ -1097,9 +1121,239 @@ class RawHTTPResponse(Message[_RawHTTPResponseFields]):
         body: Oneof[Literal["unary"], MessageContents] | Oneof[Literal["stream"], StreamContents] | None
         trailers: list[Header]
 
+_RawWebSocketRequestFields: TypeAlias = Literal["path", "query_params", "headers", "subprotocols", "offer_context_takeover", "messages"]
+
+class RawWebSocketRequest(Message[_RawWebSocketRequestFields]):
+    """
+    RawWebSocketRequest models the client side of a Connect-over-WebSocket
+    connection. This can be used to craft handshakes and message sequences
+    with odd properties (including certain kinds of malformed ones) to test
+    edge cases in servers.
+
+    Unlike the messages of a normal RPC, none of these are generated
+    automatically: a test that wants the stream to open with a Leading-Metadata
+    message must include one in messages.
+
+    ```proto
+    message connectrpc.conformance.v1.RawWebSocketRequest
+    ```
+
+    Attributes:
+        path:
+            The path of the handshake URI. If empty, the path of the procedure named
+            by the request's service and method is used.
+
+            ```proto
+            string path = 1;
+            ```
+        query_params:
+            Query parameters to add to the handshake URI.
+
+            ```proto
+            repeated connectrpc.conformance.v1.Header query_params = 2;
+            ```
+        headers:
+            Headers to add to the handshake request.
+
+            ```proto
+            repeated connectrpc.conformance.v1.Header headers = 3;
+            ```
+        subprotocols:
+            The tokens offered in the Sec-WebSocket-Protocol header. If empty, the
+            single token that selects the request's codec is offered.
+
+            ```proto
+            repeated string subprotocols = 4;
+            ```
+        offer_context_takeover:
+            If true, offer the permessage-deflate extension without the
+            no_context_takeover parameters. If false, compression is not offered.
+
+            ```proto
+            bool offer_context_takeover = 5;
+            ```
+        messages:
+            The messages to send once the connection is open, in order. The client
+            then reads the server's response until the connection ends.
+
+            ```proto
+            repeated connectrpc.conformance.v1.WebSocketMessage messages = 6;
+            ```
+    """
+
+    __slots__ = ("path", "query_params", "headers", "subprotocols", "offer_context_takeover", "messages")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            path: str = "",
+            query_params: list[Header] | None = None,
+            headers: list[Header] | None = None,
+            subprotocols: list[str] | None = None,
+            offer_context_takeover: bool = False,
+            messages: list[WebSocketMessage] | None = None,
+        ) -> None:
+            pass
+
+        path: str
+        query_params: list[Header]
+        headers: list[Header]
+        subprotocols: list[str]
+        offer_context_takeover: bool
+        messages: list[WebSocketMessage]
+
+_RawWebSocketResponseFields: TypeAlias = Literal["messages", "close_code", "omit_close", "expected_client_close_codes"]
+
+class RawWebSocketResponse(Message[_RawWebSocketResponseFields]):
+    """
+    RawWebSocketResponse models the server side of a Connect-over-WebSocket
+    connection, after the handshake has completed and the reference server has
+    read the client's request stream. This can be used to craft message
+    sequences with odd properties (including certain kinds of malformed ones)
+    to test edge cases in clients.
+
+    None of the server's messages are generated automatically: a test that
+    wants the response to open with a Leading-Metadata message must include one
+    in messages.
+
+    ```proto
+    message connectrpc.conformance.v1.RawWebSocketResponse
+    ```
+
+    Attributes:
+        messages:
+            The messages to send, in order.
+
+            ```proto
+            repeated connectrpc.conformance.v1.WebSocketMessage messages = 1;
+            ```
+        close_code:
+            The status code to send in the server's Close frame after the messages.
+            If zero, 1000 (normal closure) is sent. Ignored if omit_close or
+            expected_client_close_codes is set.
+
+            ```proto
+            uint32 close_code = 2;
+            ```
+        omit_close:
+            If true, the server ends the connection without sending a Close frame.
+
+            ```proto
+            bool omit_close = 3;
+            ```
+        expected_client_close_codes:
+            If not empty, the server sends no Close frame of its own after the
+            messages. It waits instead for the client to close the connection, and
+            reports an error if the client's Close frame does not carry one of these
+            codes. A connection the client ends without a Close frame is treated as
+            code 1006.
+
+            ```proto
+            repeated uint32 expected_client_close_codes = 4 [packed = true];
+            ```
+    """
+
+    __slots__ = ("messages", "close_code", "omit_close", "expected_client_close_codes")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            messages: list[WebSocketMessage] | None = None,
+            close_code: int = 0,
+            omit_close: bool = False,
+            expected_client_close_codes: list[int] | None = None,
+        ) -> None:
+            pass
+
+        messages: list[WebSocketMessage]
+        close_code: int
+        omit_close: bool
+        expected_client_close_codes: list[int]
+
+_WebSocketMessageFields: TypeAlias = Literal["type", "marker", "contents"]
+
+class WebSocketMessage(Message[_WebSocketMessageFields]):
+    """
+    WebSocketMessage is one complete WebSocket message, sent in a single frame.
+
+    ```proto
+    message connectrpc.conformance.v1.WebSocketMessage
+    ```
+
+    Attributes:
+        type:
+            The frame type of the message.
+
+            ```proto
+            connectrpc.conformance.v1.WebSocketMessageType type = 1;
+            ```
+        marker:
+            Written verbatim before contents. It is typically a single Connect-over-
+            WebSocket marker: "B", "M", "S", or "C". If empty, only contents is sent.
+
+            ```proto
+            string marker = 2;
+            ```
+        contents:
+            The payload that follows the marker. If absent, the message is the marker
+            alone.
+
+            ```proto
+            optional connectrpc.conformance.v1.MessageContents contents = 3;
+            ```
+    """
+
+    __slots__ = ("type", "marker", "contents")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            type: WebSocketMessageType | None = None,
+            marker: str = "",
+            contents: MessageContents | None = None,
+        ) -> None:
+            pass
+
+        type: WebSocketMessageType
+        marker: str
+        contents: MessageContents | None
+
+class WebSocketMessageType(Enum):
+    """
+    The frame type of a WebSocket message.
+
+    ```proto
+    enum connectrpc.conformance.v1.WebSocketMessageType
+    ```
+
+    Attributes:
+        UNSPECIFIED:
+            ```proto
+            WEB_SOCKET_MESSAGE_TYPE_UNSPECIFIED = 0
+            ```
+        TEXT:
+            ```proto
+            WEB_SOCKET_MESSAGE_TYPE_TEXT = 1
+            ```
+        BINARY:
+            ```proto
+            WEB_SOCKET_MESSAGE_TYPE_BINARY = 2
+            ```
+    """
+
+    UNSPECIFIED = 0
+    TEXT = 1
+    BINARY = 2
+
 
 _DESC = file_desc(
-    b'\n\'connectrpc/conformance/v1/service.proto\x12\x19connectrpc.conformance.v1\x1a&connectrpc/conformance/v1/config.proto\x1a\x19google/protobuf/any.proto"\x9f\x03\n\x17UnaryResponseDefinition\x12L\n\x10response_headers\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0fresponseHeaders\x12%\n\rresponse_data\x18\x02 \x01(\x0cH\x00R\x0cresponseData\x128\n\x05error\x18\x03 \x01(\x0b2 .connectrpc.conformance.v1.ErrorH\x00R\x05error\x12N\n\x11response_trailers\x18\x04 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x10responseTrailers\x12*\n\x11response_delay_ms\x18\x06 \x01(\rR\x0fresponseDelayMs\x12M\n\x0craw_response\x18\x05 \x01(\x0b2*.connectrpc.conformance.v1.RawHTTPResponseR\x0brawResponseB\n\n\x08response"\x90\x03\n\x18StreamResponseDefinition\x12L\n\x10response_headers\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0fresponseHeaders\x12#\n\rresponse_data\x18\x02 \x03(\x0cR\x0cresponseData\x12*\n\x11response_delay_ms\x18\x03 \x01(\rR\x0fresponseDelayMs\x126\n\x05error\x18\x04 \x01(\x0b2 .connectrpc.conformance.v1.ErrorR\x05error\x12N\n\x11response_trailers\x18\x05 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x10responseTrailers\x12M\n\x0craw_response\x18\x06 \x01(\x0b2*.connectrpc.conformance.v1.RawHTTPResponseR\x0brawResponse"\x96\x01\n\x0cUnaryRequest\x12c\n\x13response_definition\x18\x01 \x01(\x0b22.connectrpc.conformance.v1.UnaryResponseDefinitionR\x12responseDefinition\x12!\n\x0crequest_data\x18\x02 \x01(\x0cR\x0brequestData"X\n\rUnaryResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\xa0\x01\n\x16IdempotentUnaryRequest\x12c\n\x13response_definition\x18\x01 \x01(\x0b22.connectrpc.conformance.v1.UnaryResponseDefinitionR\x12responseDefinition\x12!\n\x0crequest_data\x18\x02 \x01(\x0cR\x0brequestData"b\n\x17IdempotentUnaryResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\x9e\x01\n\x13ServerStreamRequest\x12d\n\x13response_definition\x18\x01 \x01(\x0b23.connectrpc.conformance.v1.StreamResponseDefinitionR\x12responseDefinition\x12!\n\x0crequest_data\x18\x02 \x01(\x0cR\x0brequestData"_\n\x14ServerStreamResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\x9d\x01\n\x13ClientStreamRequest\x12c\n\x13response_definition\x18\x01 \x01(\x0b22.connectrpc.conformance.v1.UnaryResponseDefinitionR\x12responseDefinition\x12!\n\x0crequest_data\x18\x02 \x01(\x0cR\x0brequestData"_\n\x14ClientStreamResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\xbd\x01\n\x11BidiStreamRequest\x12d\n\x13response_definition\x18\x01 \x01(\x0b23.connectrpc.conformance.v1.StreamResponseDefinitionR\x12responseDefinition\x12\x1f\n\x0bfull_duplex\x18\x02 \x01(\x08R\nfullDuplex\x12!\n\x0crequest_data\x18\x03 \x01(\x0cR\x0brequestData"]\n\x12BidiStreamResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\x16\n\x14UnimplementedRequest"\x17\n\x15UnimplementedResponse"\x87\x04\n\x12ConformancePayload\x12\x12\n\x04data\x18\x01 \x01(\x0cR\x04data\x12\\\n\x0crequest_info\x18\x02 \x01(\x0b29.connectrpc.conformance.v1.ConformancePayload.RequestInfoR\x0brequestInfo\x1a\xa6\x02\n\x0bRequestInfo\x12J\n\x0frequest_headers\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0erequestHeaders\x12"\n\ntimeout_ms\x18\x02 \x01(\x03H\x00R\ttimeoutMs\x88\x01\x01\x120\n\x08requests\x18\x03 \x03(\x0b2\x14.google.protobuf.AnyR\x08requests\x12f\n\x10connect_get_info\x18\x04 \x01(\x0b2<.connectrpc.conformance.v1.ConformancePayload.ConnectGetInfoR\x0econnectGetInfoB\r\n\x0b_timeout_ms\x1aV\n\x0eConnectGetInfo\x12D\n\x0cquery_params\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0bqueryParams"\x97\x01\n\x05Error\x123\n\x04code\x18\x01 \x01(\x0e2\x1f.connectrpc.conformance.v1.CodeR\x04code\x12\x1d\n\x07message\x18\x02 \x01(\tH\x00R\x07message\x88\x01\x01\x12.\n\x07details\x18\x03 \x03(\x0b2\x14.google.protobuf.AnyR\x07detailsB\n\n\x08_message"2\n\x06Header\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x03(\tR\x05value"\xd1\x04\n\x0eRawHTTPRequest\x12\x12\n\x04verb\x18\x01 \x01(\tR\x04verb\x12\x10\n\x03uri\x18\x02 \x01(\tR\x03uri\x12;\n\x07headers\x18\x03 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x07headers\x12K\n\x10raw_query_params\x18\x04 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0erawQueryParams\x12m\n\x14encoded_query_params\x18\x05 \x03(\x0b2;.connectrpc.conformance.v1.RawHTTPRequest.EncodedQueryParamR\x12encodedQueryParams\x12B\n\x05unary\x18\x06 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsH\x00R\x05unary\x12C\n\x06stream\x18\x07 \x01(\x0b2).connectrpc.conformance.v1.StreamContentsH\x00R\x06stream\x1a\x8e\x01\n\x11EncodedQueryParam\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12@\n\x05value\x18\x02 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsR\x05value\x12#\n\rbase64_encode\x18\x03 \x01(\x08R\x0cbase64EncodeB\x06\n\x04body"\xd2\x01\n\x0fMessageContents\x12\x18\n\x06binary\x18\x01 \x01(\x0cH\x00R\x06binary\x12\x14\n\x04text\x18\x02 \x01(\tH\x00R\x04text\x12=\n\x0ebinary_message\x18\x03 \x01(\x0b2\x14.google.protobuf.AnyH\x00R\rbinaryMessage\x12H\n\x0bcompression\x18\x04 \x01(\x0e2&.connectrpc.conformance.v1.CompressionR\x0bcompressionB\x06\n\x04data"\xef\x01\n\x0eStreamContents\x12J\n\x05items\x18\x01 \x03(\x0b24.connectrpc.conformance.v1.StreamContents.StreamItemR\x05items\x1a\x90\x01\n\nStreamItem\x12\x14\n\x05flags\x18\x01 \x01(\rR\x05flags\x12\x1b\n\x06length\x18\x02 \x01(\rH\x00R\x06length\x88\x01\x01\x12D\n\x07payload\x18\x03 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsR\x07payloadB\t\n\x07_length"\xbf\x02\n\x0fRawHTTPResponse\x12\x1f\n\x0bstatus_code\x18\x01 \x01(\rR\nstatusCode\x12;\n\x07headers\x18\x02 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x07headers\x12B\n\x05unary\x18\x03 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsH\x00R\x05unary\x12C\n\x06stream\x18\x04 \x01(\x0b2).connectrpc.conformance.v1.StreamContentsH\x00R\x06stream\x12=\n\x08trailers\x18\x05 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x08trailersB\x06\n\x04body2\xb8\x05\n\x12ConformanceService\x12Z\n\x05Unary\x12\'.connectrpc.conformance.v1.UnaryRequest\x1a(.connectrpc.conformance.v1.UnaryResponse\x12q\n\x0cServerStream\x12..connectrpc.conformance.v1.ServerStreamRequest\x1a/.connectrpc.conformance.v1.ServerStreamResponse0\x01\x12q\n\x0cClientStream\x12..connectrpc.conformance.v1.ClientStreamRequest\x1a/.connectrpc.conformance.v1.ClientStreamResponse(\x01\x12m\n\nBidiStream\x12,.connectrpc.conformance.v1.BidiStreamRequest\x1a-.connectrpc.conformance.v1.BidiStreamResponse(\x010\x01\x12r\n\rUnimplemented\x12/.connectrpc.conformance.v1.UnimplementedRequest\x1a0.connectrpc.conformance.v1.UnimplementedResponse\x12}\n\x0fIdempotentUnary\x121.connectrpc.conformance.v1.IdempotentUnaryRequest\x1a2.connectrpc.conformance.v1.IdempotentUnaryResponse"\x03\x90\x02\x01b\x06proto3',
+    b'\n\'connectrpc/conformance/v1/service.proto\x12\x19connectrpc.conformance.v1\x1a&connectrpc/conformance/v1/config.proto\x1a\x19google/protobuf/any.proto"\x86\x04\n\x17UnaryResponseDefinition\x12L\n\x10response_headers\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0fresponseHeaders\x12%\n\rresponse_data\x18\x02 \x01(\x0cH\x00R\x0cresponseData\x128\n\x05error\x18\x03 \x01(\x0b2 .connectrpc.conformance.v1.ErrorH\x00R\x05error\x12N\n\x11response_trailers\x18\x04 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x10responseTrailers\x12*\n\x11response_delay_ms\x18\x06 \x01(\rR\x0fresponseDelayMs\x12M\n\x0craw_response\x18\x05 \x01(\x0b2*.connectrpc.conformance.v1.RawHTTPResponseR\x0brawResponse\x12e\n\x16raw_websocket_response\x18\x07 \x01(\x0b2/.connectrpc.conformance.v1.RawWebSocketResponseR\x14rawWebsocketResponseB\n\n\x08response"\xf7\x03\n\x18StreamResponseDefinition\x12L\n\x10response_headers\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0fresponseHeaders\x12#\n\rresponse_data\x18\x02 \x03(\x0cR\x0cresponseData\x12*\n\x11response_delay_ms\x18\x03 \x01(\rR\x0fresponseDelayMs\x126\n\x05error\x18\x04 \x01(\x0b2 .connectrpc.conformance.v1.ErrorR\x05error\x12N\n\x11response_trailers\x18\x05 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x10responseTrailers\x12M\n\x0craw_response\x18\x06 \x01(\x0b2*.connectrpc.conformance.v1.RawHTTPResponseR\x0brawResponse\x12e\n\x16raw_websocket_response\x18\x07 \x01(\x0b2/.connectrpc.conformance.v1.RawWebSocketResponseR\x14rawWebsocketResponse"\x96\x01\n\x0cUnaryRequest\x12c\n\x13response_definition\x18\x01 \x01(\x0b22.connectrpc.conformance.v1.UnaryResponseDefinitionR\x12responseDefinition\x12!\n\x0crequest_data\x18\x02 \x01(\x0cR\x0brequestData"X\n\rUnaryResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\xa0\x01\n\x16IdempotentUnaryRequest\x12c\n\x13response_definition\x18\x01 \x01(\x0b22.connectrpc.conformance.v1.UnaryResponseDefinitionR\x12responseDefinition\x12!\n\x0crequest_data\x18\x02 \x01(\x0cR\x0brequestData"b\n\x17IdempotentUnaryResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\x9e\x01\n\x13ServerStreamRequest\x12d\n\x13response_definition\x18\x01 \x01(\x0b23.connectrpc.conformance.v1.StreamResponseDefinitionR\x12responseDefinition\x12!\n\x0crequest_data\x18\x02 \x01(\x0cR\x0brequestData"_\n\x14ServerStreamResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\x9d\x01\n\x13ClientStreamRequest\x12c\n\x13response_definition\x18\x01 \x01(\x0b22.connectrpc.conformance.v1.UnaryResponseDefinitionR\x12responseDefinition\x12!\n\x0crequest_data\x18\x02 \x01(\x0cR\x0brequestData"_\n\x14ClientStreamResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\xbd\x01\n\x11BidiStreamRequest\x12d\n\x13response_definition\x18\x01 \x01(\x0b23.connectrpc.conformance.v1.StreamResponseDefinitionR\x12responseDefinition\x12\x1f\n\x0bfull_duplex\x18\x02 \x01(\x08R\nfullDuplex\x12!\n\x0crequest_data\x18\x03 \x01(\x0cR\x0brequestData"]\n\x12BidiStreamResponse\x12G\n\x07payload\x18\x01 \x01(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x07payload"\x16\n\x14UnimplementedRequest"\x17\n\x15UnimplementedResponse"\x87\x04\n\x12ConformancePayload\x12\x12\n\x04data\x18\x01 \x01(\x0cR\x04data\x12\\\n\x0crequest_info\x18\x02 \x01(\x0b29.connectrpc.conformance.v1.ConformancePayload.RequestInfoR\x0brequestInfo\x1a\xa6\x02\n\x0bRequestInfo\x12J\n\x0frequest_headers\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0erequestHeaders\x12"\n\ntimeout_ms\x18\x02 \x01(\x03H\x00R\ttimeoutMs\x88\x01\x01\x120\n\x08requests\x18\x03 \x03(\x0b2\x14.google.protobuf.AnyR\x08requests\x12f\n\x10connect_get_info\x18\x04 \x01(\x0b2<.connectrpc.conformance.v1.ConformancePayload.ConnectGetInfoR\x0econnectGetInfoB\r\n\x0b_timeout_ms\x1aV\n\x0eConnectGetInfo\x12D\n\x0cquery_params\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0bqueryParams"\x97\x01\n\x05Error\x123\n\x04code\x18\x01 \x01(\x0e2\x1f.connectrpc.conformance.v1.CodeR\x04code\x12\x1d\n\x07message\x18\x02 \x01(\tH\x00R\x07message\x88\x01\x01\x12.\n\x07details\x18\x03 \x03(\x0b2\x14.google.protobuf.AnyR\x07detailsB\n\n\x08_message"2\n\x06Header\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x03(\tR\x05value"\xd1\x04\n\x0eRawHTTPRequest\x12\x12\n\x04verb\x18\x01 \x01(\tR\x04verb\x12\x10\n\x03uri\x18\x02 \x01(\tR\x03uri\x12;\n\x07headers\x18\x03 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x07headers\x12K\n\x10raw_query_params\x18\x04 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0erawQueryParams\x12m\n\x14encoded_query_params\x18\x05 \x03(\x0b2;.connectrpc.conformance.v1.RawHTTPRequest.EncodedQueryParamR\x12encodedQueryParams\x12B\n\x05unary\x18\x06 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsH\x00R\x05unary\x12C\n\x06stream\x18\x07 \x01(\x0b2).connectrpc.conformance.v1.StreamContentsH\x00R\x06stream\x1a\x8e\x01\n\x11EncodedQueryParam\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12@\n\x05value\x18\x02 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsR\x05value\x12#\n\rbase64_encode\x18\x03 \x01(\x08R\x0cbase64EncodeB\x06\n\x04body"\xd2\x01\n\x0fMessageContents\x12\x18\n\x06binary\x18\x01 \x01(\x0cH\x00R\x06binary\x12\x14\n\x04text\x18\x02 \x01(\tH\x00R\x04text\x12=\n\x0ebinary_message\x18\x03 \x01(\x0b2\x14.google.protobuf.AnyH\x00R\rbinaryMessage\x12H\n\x0bcompression\x18\x04 \x01(\x0e2&.connectrpc.conformance.v1.CompressionR\x0bcompressionB\x06\n\x04data"\xef\x01\n\x0eStreamContents\x12J\n\x05items\x18\x01 \x03(\x0b24.connectrpc.conformance.v1.StreamContents.StreamItemR\x05items\x1a\x90\x01\n\nStreamItem\x12\x14\n\x05flags\x18\x01 \x01(\rR\x05flags\x12\x1b\n\x06length\x18\x02 \x01(\rH\x00R\x06length\x88\x01\x01\x12D\n\x07payload\x18\x03 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsR\x07payloadB\t\n\x07_length"\xbf\x02\n\x0fRawHTTPResponse\x12\x1f\n\x0bstatus_code\x18\x01 \x01(\rR\nstatusCode\x12;\n\x07headers\x18\x02 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x07headers\x12B\n\x05unary\x18\x03 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsH\x00R\x05unary\x12C\n\x06stream\x18\x04 \x01(\x0b2).connectrpc.conformance.v1.StreamContentsH\x00R\x06stream\x12=\n\x08trailers\x18\x05 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x08trailersB\x06\n\x04body"\xcf\x02\n\x13RawWebSocketRequest\x12\x12\n\x04path\x18\x01 \x01(\tR\x04path\x12D\n\x0cquery_params\x18\x02 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0bqueryParams\x12;\n\x07headers\x18\x03 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x07headers\x12"\n\x0csubprotocols\x18\x04 \x03(\tR\x0csubprotocols\x124\n\x16offer_context_takeover\x18\x05 \x01(\x08R\x14offerContextTakeover\x12G\n\x08messages\x18\x06 \x03(\x0b2+.connectrpc.conformance.v1.WebSocketMessageR\x08messages"\xdc\x01\n\x14RawWebSocketResponse\x12G\n\x08messages\x18\x01 \x03(\x0b2+.connectrpc.conformance.v1.WebSocketMessageR\x08messages\x12\x1d\n\nclose_code\x18\x02 \x01(\rR\tcloseCode\x12\x1d\n\nomit_close\x18\x03 \x01(\x08R\tomitClose\x12=\n\x1bexpected_client_close_codes\x18\x04 \x03(\rR\x18expectedClientCloseCodes"\xb7\x01\n\x10WebSocketMessage\x12C\n\x04type\x18\x01 \x01(\x0e2/.connectrpc.conformance.v1.WebSocketMessageTypeR\x04type\x12\x16\n\x06marker\x18\x02 \x01(\tR\x06marker\x12F\n\x08contents\x18\x03 \x01(\x0b2*.connectrpc.conformance.v1.MessageContentsR\x08contents*\x85\x01\n\x14WebSocketMessageType\x12\'\n#WEB_SOCKET_MESSAGE_TYPE_UNSPECIFIED\x10\x00\x12 \n\x1cWEB_SOCKET_MESSAGE_TYPE_TEXT\x10\x01\x12"\n\x1eWEB_SOCKET_MESSAGE_TYPE_BINARY\x10\x022\xb8\x05\n\x12ConformanceService\x12Z\n\x05Unary\x12\'.connectrpc.conformance.v1.UnaryRequest\x1a(.connectrpc.conformance.v1.UnaryResponse\x12q\n\x0cServerStream\x12..connectrpc.conformance.v1.ServerStreamRequest\x1a/.connectrpc.conformance.v1.ServerStreamResponse0\x01\x12q\n\x0cClientStream\x12..connectrpc.conformance.v1.ClientStreamRequest\x1a/.connectrpc.conformance.v1.ClientStreamResponse(\x01\x12m\n\nBidiStream\x12,.connectrpc.conformance.v1.BidiStreamRequest\x1a-.connectrpc.conformance.v1.BidiStreamResponse(\x010\x01\x12r\n\rUnimplemented\x12/.connectrpc.conformance.v1.UnimplementedRequest\x1a0.connectrpc.conformance.v1.UnimplementedResponse\x12}\n\x0fIdempotentUnary\x121.connectrpc.conformance.v1.IdempotentUnaryRequest\x1a2.connectrpc.conformance.v1.IdempotentUnaryResponse"\x03\x90\x02\x01b\x06proto3',
     [
         config_pb.desc(),
         any_pb.desc(),
@@ -1130,6 +1384,10 @@ _DESC = file_desc(
         "StreamContents": StreamContents,
         "StreamContents.StreamItem": StreamContents.StreamItem,
         "RawHTTPResponse": RawHTTPResponse,
+        "RawWebSocketRequest": RawWebSocketRequest,
+        "RawWebSocketResponse": RawWebSocketResponse,
+        "WebSocketMessage": WebSocketMessage,
+        "WebSocketMessageType": WebSocketMessageType,
     },
 )
 
