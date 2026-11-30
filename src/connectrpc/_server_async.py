@@ -139,8 +139,13 @@ class _ResponseSender:
     async def __call__(self, message: ASGISendEvent) -> None:
         try:
             await self._send(message)
-        except Exception:
-            self.failed = True
+        except BaseException as e:
+            if (
+                isinstance(e, Exception)
+                # Start message itself was canceled so avoid resending it or the body.
+                or message["type"] == "http.response.start"
+            ):
+                self.failed = True
             raise
         if message["type"] == "http.response.start":
             self.started = True
