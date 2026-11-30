@@ -134,9 +134,11 @@ class _ResponseSender:
         try:
             await self._send(message)
         except BaseException as e:
-            # An interrupted start may already have reached the server. Neither
-            # repeating it nor sending a body without it is safe.
-            if message["type"] == "http.response.start" or isinstance(e, Exception):
+            if (
+                isinstance(e, Exception)
+                # Start message itself was canceled so avoid resending it or the body.
+                or message["type"] == "http.response.start"
+            ):
                 self.failed = True
             raise
         if message["type"] == "http.response.start":
