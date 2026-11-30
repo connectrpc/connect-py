@@ -49,9 +49,9 @@ _SUBPROTOCOL_CODECS = {
     "connectrpc.1+json": CODEC_NAME_JSON,
 }
 
-# A client must not send these keys in its Leading-Metadata message. They
-# are the Fetch standard's forbidden request headers, the default
-# infrastructure deny list, and the names this protocol controls.
+# A client must not send these keys in its Leading-Metadata message, even
+# when they are on the server's allow list. They are the Fetch standard's
+# forbidden request headers and the names this protocol controls.
 _RESERVED_METADATA_KEYS = frozenset(
     {
         "accept-charset",
@@ -78,13 +78,14 @@ _RESERVED_METADATA_KEYS = frozenset(
         "x-http-method",
         "x-http-method-override",
         "x-method-override",
-        "forwarded",
-        "x-real-ip",
         "content-type",
         "content-encoding",
     }
 )
-_RESERVED_METADATA_PREFIXES = ("connect-", "proxy-", "sec-", "x-forwarded-")
+_RESERVED_METADATA_PREFIXES = ("connect-", "proxy-", "sec-")
+
+# An error names at most this many keys that are not on the allow list.
+_MAX_REFUSED_KEYS = 10
 
 # The handshake's own headers never become effective headers.
 _STRIPPED_REQUEST_HEADERS = ("connection", "upgrade")
@@ -154,6 +155,7 @@ async def upgrade_websocket(
     codecs: Iterable[str],
     read_max_bytes: int | None,
     allowed_origins: Collection[str] = (),
+    allowed_headers: Container[str] = frozenset(),
     server_timeout: float | None = None,
 ) -> WebSocketStream | None:
     """Establish a Connect-over-WebSocket stream and adapt it to HTTP.
@@ -301,7 +303,7 @@ async def upgrade_websocket(
         )
         return None
     try:
-        metadata = _parse_leading_metadata(metadata_payload, headers)
+        metadata = _parse_leading_metadata(metadata_payload, allowed_headers)
     except (TypeError, ValueError) as e:
         await _fail_rpc(
             send, ConnectError(Code.INTERNAL, str(e)), _CLOSE_PROTOCOL_ERROR
@@ -429,9 +431,13 @@ async def _fail_rpc(
 
 
 def _parse_leading_metadata(
-    payload: str, handshake_headers: Container[str]
+    payload: str, allowed_headers: Container[str]
 ) -> dict[str, list[str]]:
-    """Validate a Leading-Metadata payload, returning its headers."""
+    """Validate a Leading-Metadata payload, returning its headers.
+
+    A reserved key is refused even when it is on the allow list, and is
+    reported before any key that is only missing from the allow list.
+    """
     try:
         parsed = json.loads(payload)
     except RecursionError:
@@ -467,16 +473,44 @@ def _parse_leading_metadata(
         ):
             msg = f"metadata key '{key}' is reserved"
             raise ValueError(msg)
-        if key in handshake_headers:
-            msg = f"metadata key '{key}' matches a header of the handshake request"
-            raise ValueError(msg)
         if not key.endswith("-bin"):
             for value in values:
                 if _INVALID_FIELD_VALUE_RE.search(value):
                     msg = f"metadata key '{key}' has a value that is not a valid HTTP field value"
                     raise ValueError(msg)
         metadata[key] = [value.strip(" \t") for value in values]
+    refused = [key for key in metadata if key not in allowed_headers]
+    if refused:
+        raise ValueError(_refused_keys_message(refused))
     return metadata
+
+
+def _refused_keys_message(refused: list[str]) -> str:
+    if len(refused) == 1:
+        return f"metadata key '{refused[0]}' is not on the server's allow list"
+    more = ""
+    if (rest := len(refused) - _MAX_REFUSED_KEYS) > 0:
+        refused = refused[:_MAX_REFUSED_KEYS]
+        more = f" and {rest} more"
+    names = ", ".join(f"'{key}'" for key in refused)
+    return f"metadata keys {names}{more} are not on the server's allow list"
+
+
+def resolve_allowed_headers(names: Iterable[str]) -> frozenset[str]:
+    """Validate and lower-case the allow list for Leading-Metadata key."""
+    resolved: set[str] = set()
+    for name in names:
+        if not _FIELD_NAME_RE.match(name):
+            msg = f"websocket_allowed_headers name '{name}' is not a valid HTTP field name"
+            raise ValueError(msg)
+        folded = name.lower()
+        if folded in _RESERVED_METADATA_KEYS or folded.startswith(
+            _RESERVED_METADATA_PREFIXES
+        ):
+            msg = f"websocket_allowed_headers name '{name}' is reserved and is never accepted"
+            raise ValueError(msg)
+        resolved.add(folded)
+    return frozenset(resolved)
 
 
 def _wrap_receive(

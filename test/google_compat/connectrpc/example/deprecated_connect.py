@@ -69,6 +69,7 @@ class DeprecatedServiceASGIApplication(ConnectASGIApplication[DeprecatedService]
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         super().__init__(
             service=service,
@@ -80,6 +81,7 @@ class DeprecatedServiceASGIApplication(ConnectASGIApplication[DeprecatedService]
             protocols=protocols,
             timeout=timeout,
             websocket_allowed_origins=websocket_allowed_origins,
+            websocket_allowed_headers=websocket_allowed_headers,
         )
 
     def _build_endpoints(self, service: DeprecatedService) -> Mapping[str, Endpoint]:
@@ -292,6 +294,7 @@ class ServiceWithDeprecatedMethodsASGIApplication(ConnectASGIApplication[Service
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         super().__init__(
             service=service,
@@ -303,6 +306,7 @@ class ServiceWithDeprecatedMethodsASGIApplication(ConnectASGIApplication[Service
             protocols=protocols,
             timeout=timeout,
             websocket_allowed_origins=websocket_allowed_origins,
+            websocket_allowed_headers=websocket_allowed_headers,
         )
 
     def _build_endpoints(self, service: ServiceWithDeprecatedMethods) -> Mapping[str, Endpoint]:

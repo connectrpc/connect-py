@@ -191,6 +191,7 @@ class ConformanceServiceASGIApplication(ConnectASGIApplication[ConformanceServic
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         super().__init__(
             service=service,
@@ -202,6 +203,7 @@ class ConformanceServiceASGIApplication(ConnectASGIApplication[ConformanceServic
             protocols=protocols,
             timeout=timeout,
             websocket_allowed_origins=websocket_allowed_origins,
+            websocket_allowed_headers=websocket_allowed_headers,
         )
 
 

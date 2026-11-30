@@ -217,6 +217,7 @@ def _generate_async_stubs(f: File, service: DescService, options: Options) -> No
             f.print("protocols: ", _ITERABLE, "[", _PROTOCOL_TYPE, "] | None = None,")
             f.print("timeout: float | None = None,")
             f.print("websocket_allowed_origins: ", _ITERABLE, "[str] = (),")
+            f.print("websocket_allowed_headers: ", _ITERABLE, "[str] = (),")
         with f.scope(") -> None:"):
             with f.scope("super().__init__("):
                 f.print("service=service,")
@@ -228,6 +229,7 @@ def _generate_async_stubs(f: File, service: DescService, options: Options) -> No
                 f.print("protocols=protocols,")
                 f.print("timeout=timeout,")
                 f.print("websocket_allowed_origins=websocket_allowed_origins,")
+                f.print("websocket_allowed_headers=websocket_allowed_headers,")
             f.print(")")
         if options.protobuf == _ProtobufOption.GOOGLE:
             _generate_build_endpoints(f, service, options, is_sync=False)

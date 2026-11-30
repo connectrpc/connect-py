@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, cast
 
 import anyio
@@ -179,11 +180,15 @@ async def _run(
     scope: dict[str, Any],
     connection: _Connection,
     service: _FixedHaberdasher | None = None,
+    *,
+    allowed_headers: tuple[str, ...] = ("x-custom",),
 ) -> tuple[_FixedHaberdasher, list[Any]]:
     """Run one connection, returning the service and what the server sent."""
     if service is None:
         service = _FixedHaberdasher()
-    app = HaberdasherASGIApplication(service, protocols=_PROTOCOLS)
+    app = HaberdasherASGIApplication(
+        service, protocols=_PROTOCOLS, websocket_allowed_headers=allowed_headers
+    )
     with anyio.fail_after(5):
         await app(
             cast("WebSocketScope", scope),
@@ -449,7 +454,11 @@ async def test_websocket_trims_metadata_whitespace() -> None:
         ) -> Hat:
             return Hat(size=request.inches, color=ctx.request_headers["x-custom"])
 
-    app = HaberdasherASGIApplication(EchoingHaberdasher(), protocols=_PROTOCOLS)
+    app = HaberdasherASGIApplication(
+        EchoingHaberdasher(),
+        protocols=_PROTOCOLS,
+        websocket_allowed_headers=("x-custom",),
+    )
     messages = _rpc_messages()
     messages[1] = {
         "type": "websocket.receive",
@@ -582,9 +591,23 @@ async def test_websocket_reserved_response_trailer_fails_rpc() -> None:
     ]
 
 
+class _HeaderEchoingHaberdasher(_FixedHaberdasher):
+    """Responds with the color taken from a request header."""
+
+    def __init__(self, header: str) -> None:
+        super().__init__()
+        self._header = header
+
+    async def make_hat(self, request: Size, ctx: RequestContext[Size, Hat], /) -> Hat:
+        self.protocols.append(ctx.protocol)
+        values = ctx.request_headers.getall(self._header)
+        return Hat(size=request.inches, color=",".join(values))
+
+
 @pytest.mark.anyio
-async def test_websocket_rejects_metadata_matching_handshake_header() -> None:
-    # Handshake header names are case-insensitive.
+async def test_websocket_metadata_replaces_handshake_header() -> None:
+    # Handshake header names are case-insensitive, so every spelling of the
+    # name is replaced.
     scope = _scope()
     scope["headers"].append((b"X-Custom", b"from-handshake"))
     messages = _rpc_messages()
@@ -593,17 +616,140 @@ async def test_websocket_rejects_metadata_matching_handshake_header() -> None:
         "text": 'M[["x-custom", "from-metadata"]]',
     }
 
-    service, sent = await _run(scope, _Connection(messages))
+    service, sent = await _run(
+        scope, _Connection(messages, hang=True), _HeaderEchoingHaberdasher("x-custom")
+    )
 
-    assert sent == [
-        "M[]",
+    assert sent == ["M[]", 'B{"size":10,"color":"from-metadata"}', "S{}", 1000]
+    assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+
+
+@pytest.mark.anyio
+async def test_websocket_allow_list_does_not_restrict_handshake() -> None:
+    scope = _scope()
+    scope["headers"].append((b"x-from-handshake", b"value"))
+
+    service, sent = await _run(
+        scope,
+        _Connection(_rpc_messages(), hang=True),
+        _HeaderEchoingHaberdasher("x-from-handshake"),
+        allowed_headers=(),
+    )
+
+    assert sent == ["M[]", 'B{"size":10,"color":"value"}', "S{}", 1000]
+    assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+
+
+@pytest.mark.parametrize(
+    ("metadata", "allowed_headers", "message"),
+    [
+        # The allow list is empty by default.
         (
-            'S{"error": {"code": "internal", "message": "metadata key '
-            "'x-custom' matches a header of the handshake request\"}}"
+            'M[["x-custom", "a"]]',
+            (),
+            "metadata key 'x-custom' is not on the server's allow list",
         ),
-        1002,
-    ]
+        # Proxy headers are no longer reserved, so they are refused only for
+        # being missing from the allow list.
+        (
+            'M[["x-forwarded-for", "a"], ["forwarded", "b"], ["x-real-ip", "c"]]',
+            (),
+            (
+                "metadata keys 'x-forwarded-for', 'forwarded', 'x-real-ip' are not "
+                "on the server's allow list"
+            ),
+        ),
+        # Refused keys are named in the order of the message.
+        (
+            'M[["x-c", "1"], ["x-test", "1"], ["x-a", "1"], ["x-b", "1"]]',
+            ("x-test",),
+            "metadata keys 'x-c', 'x-a', 'x-b' are not on the server's allow list",
+        ),
+        # A reserved key is reported before a key that is only unlisted.
+        ('M[["x-a", "1"], ["cookie", "a"]]', (), "metadata key 'cookie' is reserved"),
+    ],
+)
+@pytest.mark.anyio
+async def test_websocket_refuses_metadata_not_on_allow_list(
+    metadata: str, allowed_headers: tuple[str, ...], message: str
+) -> None:
+    messages = _rpc_messages()
+    messages[1] = {"type": "websocket.receive", "text": metadata}
+
+    service, sent = await _run(
+        _scope(), _Connection(messages), allowed_headers=allowed_headers
+    )
+
+    assert sent == ["M[]", json_end_stream_error("internal", message), 1002]
     assert service.protocols == []
+
+
+@pytest.mark.anyio
+async def test_websocket_refused_keys_message_is_bounded() -> None:
+    keys = [f"x-{letter}" for letter in "kjihgfedcba"]
+    messages = _rpc_messages()
+    messages[1] = {
+        "type": "websocket.receive",
+        "text": "M" + json.dumps([[key, "1"] for key in keys]),
+    }
+
+    _, sent = await _run(_scope(), _Connection(messages), allowed_headers=())
+
+    first_ten = ", ".join(f"'{key}'" for key in keys[:10])
+    assert sent[1] == json_end_stream_error(
+        "internal",
+        f"metadata keys {first_ten} and 1 more are not on the server's allow list",
+    )
+
+
+@pytest.mark.parametrize(
+    ("allowed_headers", "accepted"),
+    [
+        # Allowed names are case-insensitive.
+        (("X-Custom",), True),
+        (("x-forwarded-for", "x-custom"), True),
+        (("x-other",), False),
+    ],
+)
+@pytest.mark.anyio
+async def test_websocket_allow_list_matching(
+    allowed_headers: tuple[str, ...], accepted: bool
+) -> None:
+    messages = _rpc_messages()
+    messages[1] = {"type": "websocket.receive", "text": 'M[["x-custom", "a"]]'}
+
+    service, sent = await _run(
+        _scope(), _Connection(messages, hang=True), allowed_headers=allowed_headers
+    )
+
+    if accepted:
+        assert sent == ["M[]", 'B{"size":10,"color":"blue"}', "S{}", 1000]
+        assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+    else:
+        assert sent[2] == 1002
+        assert service.protocols == []
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("x custom", "is not a valid HTTP field name"),
+        ("", "is not a valid HTTP field name"),
+        # A reserved name could never be accepted.
+        ("Cookie", "is reserved and is never accepted"),
+        ("connect-custom", "is reserved and is never accepted"),
+        ("sec-custom", "is reserved and is never accepted"),
+    ],
+)
+def test_invalid_allowed_header_name(name: str, message: str) -> None:
+    with pytest.raises(ValueError, match=f"websocket_allowed_headers name .*{message}"):
+        HaberdasherASGIApplication(
+            _FixedHaberdasher(), websocket_allowed_headers=(name,)
+        )
+
+
+def json_end_stream_error(code: str, message: str) -> str:
+    return "S" + json.dumps({"error": {"code": code, "message": message}})
 
 
 class _CatchingHaberdasher(_FixedHaberdasher):

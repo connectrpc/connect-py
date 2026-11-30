@@ -61,6 +61,7 @@ class DeprecatedServiceASGIApplication(ConnectASGIApplication[DeprecatedService]
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         super().__init__(
             service=service,
@@ -72,6 +73,7 @@ class DeprecatedServiceASGIApplication(ConnectASGIApplication[DeprecatedService]
             protocols=protocols,
             timeout=timeout,
             websocket_allowed_origins=websocket_allowed_origins,
+            websocket_allowed_headers=websocket_allowed_headers,
         )
 
 
@@ -206,6 +208,7 @@ class ServiceWithDeprecatedMethodsASGIApplication(ConnectASGIApplication[Service
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         super().__init__(
             service=service,
@@ -217,6 +220,7 @@ class ServiceWithDeprecatedMethodsASGIApplication(ConnectASGIApplication[Service
             protocols=protocols,
             timeout=timeout,
             websocket_allowed_origins=websocket_allowed_origins,
+            websocket_allowed_headers=websocket_allowed_headers,
         )
 
 

@@ -79,6 +79,7 @@ class ElizaServiceASGIApplication(ConnectASGIApplication[ElizaService]):
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         super().__init__(
             service=service,
@@ -90,6 +91,7 @@ class ElizaServiceASGIApplication(ConnectASGIApplication[ElizaService]):
             protocols=protocols,
             timeout=timeout,
             websocket_allowed_origins=websocket_allowed_origins,
+            websocket_allowed_headers=websocket_allowed_headers,
         )
 
 

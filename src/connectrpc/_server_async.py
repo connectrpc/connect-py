@@ -54,6 +54,7 @@ from ._server_websocket import (
     WebSocketStream,
     reject_websocket,
     remove_reserved_response_metadata,
+    resolve_allowed_headers,
     upgrade_websocket,
 )
 from ._shared import DecodeError, decode_message, decompress
@@ -302,6 +303,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None: ...
 
     @overload
@@ -321,6 +323,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None: ...
 
     def __init__(
@@ -336,6 +339,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
         websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         """Initialize the ASGI application.
 
@@ -363,6 +367,11 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                 "app.example.com" or "app.example.com:8443", a "*.example.com"
                 domain wildcard, or "*" to allow any origin. A handshake from the
                 same host as the Host header is always permitted.
+            websocket_allowed_headers: Header names a Connect-over-WebSocket client
+                may send in its Leading-Metadata message, the first WebSocket
+                message, matched case-insensitively. A listed name's values replace a
+                handshake header of the same name. Reserved names, such as Cookie or any
+                Connect- name, are never accepted.
 
         """
         super().__init__()
@@ -417,6 +426,9 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         self._websocket_allowed_origins = tuple(
             pattern.lower() for pattern in origin_patterns
         )
+        self._websocket_allowed_headers = resolve_allowed_headers(
+            websocket_allowed_headers
+        )
 
     @property
     def path(self) -> str:
@@ -455,6 +467,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                 codecs=self._codecs,
                 read_max_bytes=self._read_max_bytes,
                 allowed_origins=self._websocket_allowed_origins,
+                allowed_headers=self._websocket_allowed_headers,
                 server_timeout=self._timeout,
             )
             if websocket is None:

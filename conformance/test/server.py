@@ -447,6 +447,9 @@ asgi_app = ConformanceServiceASGIApplication(
     read_max_bytes=read_max_bytes,
     compressions=(GzipCompression(), ZstdCompression(), BrotliCompression()),
     codecs=(proto_binary_codec(), proto_json_codec(_REGISTRY)),
+    # The request headers the conformance suites send in a WebSocket
+    # client's Leading-Metadata message.
+    websocket_allowed_headers=("x-conformance-test", "x-test", "x-test-bin", "x-empty"),
 )
 wsgi_app = ConformanceServiceWSGIApplication(
     TestServiceSync(),
