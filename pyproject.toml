@@ -60,10 +60,10 @@ dev = [
   "pyvoy==1.5.1",
   "ruff==0.17.6",
   "tombi==1.11.3",
-  "ty==0.0.108",
+  "ty==0.0.113",
   "types-grpcio==1.85.0.20261122",
   "types-protobuf==7.35.1.20261122",
-  "uvicorn==0.54.0",
+  "uvicorn==0.55.0",
 
   # dev dependencies only used in subprojects. Optimal structure would include these
   # in the subproject itself, but then `uv sync` does not install them from the
@@ -96,7 +96,7 @@ test = [
   "zstandard==0.25.0",
 ]
 
-docs = ["mkdocstrings-python==2.0.11", "zensical==0.1.3"]
+docs = ["mkdocstrings-python==2.0.11", "zensical==0.1.4"]
 
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14.0"]
