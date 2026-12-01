@@ -443,7 +443,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
 
         websocket: WebSocketStream | None = None
         if scope["type"] == "websocket":
-            if ProtocolType.CONNECT_WEBSOCKET not in self._protocols:
+            if ProtocolType.WEBSOCKET not in self._protocols:
                 await reject_websocket(scope, receive, send)
                 return
             websocket = await upgrade_websocket(
@@ -530,9 +530,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
             # to the server as it is too late for us to be able to do anything.
             async with (timeout := loop.timeout_at(None)):
                 try:
-                    if not is_websocket and self._protocols == {
-                        ProtocolType.CONNECT_WEBSOCKET
-                    }:
+                    if not is_websocket and self._protocols == {ProtocolType.WEBSOCKET}:
                         raise HTTPError(
                             HTTPStatus.UPGRADE_REQUIRED, [("upgrade", "websocket")]
                         )

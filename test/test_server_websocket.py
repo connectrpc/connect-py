@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 # Connect-over-WebSocket is only served when asked for.
-_PROTOCOLS = (ProtocolType.CONNECT_WEBSOCKET,)
+_PROTOCOLS = (ProtocolType.WEBSOCKET,)
 
 
 class _FixedHaberdasher(Haberdasher):
@@ -148,7 +148,7 @@ async def test_websocket_origin_check(
             if m["type"] == "websocket.send" and (m.get("text") or "").startswith("B")
         ]
         assert bodies == ['B{"size":10,"color":"blue"}']
-        assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+        assert service.protocols == [ProtocolType.WEBSOCKET]
     else:
         assert connection.sent == [
             {"type": "websocket.http.response.start", "status": 403, "headers": []},
@@ -259,7 +259,7 @@ async def test_websocket_accepts_tab_in_metadata() -> None:
     service, sent = await _run(_scope(), _Connection(messages, hang=True))
 
     assert sent == ["M[]", 'B{"size":10,"color":"blue"}', "S{}", 1000]
-    assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+    assert service.protocols == [ProtocolType.WEBSOCKET]
 
 
 @pytest.mark.anyio
@@ -280,7 +280,7 @@ async def test_allowed_origins_accepts_generator() -> None:
             cast("ASGISendCallable", connection.send),
         )
 
-    assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+    assert service.protocols == [ProtocolType.WEBSOCKET]
 
 
 @pytest.mark.anyio
@@ -600,7 +600,7 @@ async def test_websocket_metadata_replaces_handshake_header() -> None:
     )
 
     assert sent == ["M[]", 'B{"size":10,"color":"from-metadata"}', "S{}", 1000]
-    assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+    assert service.protocols == [ProtocolType.WEBSOCKET]
 
 
 @pytest.mark.anyio
@@ -616,7 +616,7 @@ async def test_websocket_allow_list_does_not_restrict_handshake() -> None:
     )
 
     assert sent == ["M[]", 'B{"size":10,"color":"value"}', "S{}", 1000]
-    assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+    assert service.protocols == [ProtocolType.WEBSOCKET]
 
 
 @pytest.mark.parametrize(
@@ -703,7 +703,7 @@ async def test_websocket_allow_list_matching(
 
     if accepted:
         assert sent == ["M[]", 'B{"size":10,"color":"blue"}', "S{}", 1000]
-        assert service.protocols == [ProtocolType.CONNECT_WEBSOCKET]
+        assert service.protocols == [ProtocolType.WEBSOCKET]
     else:
         assert sent[2] == 1002
         assert service.protocols == []

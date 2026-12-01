@@ -189,10 +189,10 @@ class ConnectEnvelopeWriter(EnvelopeWriter):
         return struct.pack(">BI", self._prefix | 0b10, len(data)) + data
 
 
-class ConnectWebSocketServerProtocol(ConnectServerProtocol):
+class WebSocketServerProtocol(ConnectServerProtocol):
     """The Connect protocol as adapted to a WebSocket upgrade request."""
 
-    _protocol_type = ProtocolType.CONNECT_WEBSOCKET
+    _protocol_type = ProtocolType.WEBSOCKET
 
 
 class ConnectClientProtocol:
