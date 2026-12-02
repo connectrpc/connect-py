@@ -474,7 +474,17 @@ def _parse_leading_metadata(
         ):
             msg = f"metadata key '{key}' is reserved"
             raise ValueError(msg)
-        if not key.endswith("-bin"):
+        if key.endswith("-bin"):
+            # Invalid base64 is reported when the application decodes the
+            # value, but a value that can't be encoded, such as a lone
+            # surrogate, can't be carried in a header at all.
+            for value in values:
+                try:
+                    value.encode()
+                except UnicodeEncodeError:
+                    msg = f"metadata key '{key}' has a value that is not valid Unicode"
+                    raise ValueError(msg) from None
+        else:
             for value in values:
                 if _INVALID_FIELD_VALUE_RE.search(value):
                     msg = f"metadata key '{key}' has a value that is not a valid HTTP field value"
@@ -497,8 +507,19 @@ def _refused_keys_message(refused: list[str]) -> str:
     return f"metadata keys {names}{more} are not on the server's allow list"
 
 
+def resolve_allowed_origins(origins: Iterable[str]) -> frozenset[str]:
+    """Validate the origins permitted to open cross-origin streams."""
+    if isinstance(origins, str):
+        msg = "websocket_allowed_origins must be an iterable of strings, not a string"
+        raise TypeError(msg)
+    return frozenset(origins)
+
+
 def resolve_allowed_headers(names: Iterable[str]) -> frozenset[str]:
     """Validate and lower-case the allow list for Leading-Metadata key."""
+    if isinstance(names, str):
+        msg = "websocket_allowed_headers must be an iterable of strings, not a string"
+        raise TypeError(msg)
     resolved: set[str] = set()
     for name in names:
         if not _FIELD_NAME_RE.match(name):

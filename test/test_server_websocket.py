@@ -858,6 +858,71 @@ def test_invalid_allowed_header_name(name: str, message: str) -> None:
         )
 
 
+def test_allow_list_rejects_bare_string() -> None:
+    # A string is an iterable of its characters, so it would be accepted and
+    # then never match anything.
+    with pytest.raises(
+        TypeError,
+        match="websocket_allowed_origins must be an iterable of strings, not a string",
+    ):
+        HaberdasherASGIApplication(
+            _FixedHaberdasher(), websocket_allowed_origins="https://app.example.org"
+        )
+    with pytest.raises(
+        TypeError,
+        match="websocket_allowed_headers must be an iterable of strings, not a string",
+    ):
+        HaberdasherASGIApplication(
+            _FixedHaberdasher(), websocket_allowed_headers="x-custom"
+        )
+
+
+@pytest.mark.anyio
+async def test_websocket_rejects_unencodable_binary_metadata() -> None:
+    # A -bin value is not checked as a field value, since invalid base64 is
+    # only reported when it is decoded, but a lone surrogate can't be carried
+    # in a header at all.
+    messages = _rpc_messages()
+    messages[1] = {
+        "type": "websocket.receive",
+        "text": 'M[["x-custom-bin", "\\ud800"]]',
+    }
+
+    service, sent = await _run(
+        _scope(), _Connection(messages), allowed_headers=("x-custom-bin",)
+    )
+
+    assert sent == [
+        "M[]",
+        json_end_stream_error(
+            "internal",
+            "metadata key 'x-custom-bin' has a value that is not valid Unicode",
+        ),
+        1002,
+    ]
+    assert service.dispatched == []
+
+
+@pytest.mark.anyio
+async def test_websocket_accepts_invalid_base64_in_binary_metadata() -> None:
+    # Invalid base64 is not a protocol error while the message is parsed.
+    messages = _rpc_messages()
+    messages[1] = {
+        "type": "websocket.receive",
+        "text": 'M[["x-custom-bin", "?\u00e9"]]',
+    }
+
+    service, sent = await _run(
+        _scope(),
+        _Connection(messages, hang=True),
+        _HeaderEchoingHaberdasher("x-custom-bin"),
+        allowed_headers=("x-custom-bin",),
+    )
+
+    assert sent == ["M[]", 'B{"size":10,"color":"?\u00e9"}', "S{}", 1000]
+    assert service.protocols == [ProtocolType.WEBSOCKET]
+
+
 def json_end_stream_error(code: str, message: str) -> str:
     return "S" + json.dumps({"error": {"code": code, "message": message}})
 

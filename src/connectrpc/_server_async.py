@@ -55,6 +55,7 @@ from ._server_websocket import (
     reject_websocket,
     remove_reserved_response_metadata,
     resolve_allowed_headers,
+    resolve_allowed_origins,
     upgrade_websocket,
 )
 from ._shared import DecodeError, decode_message, decompress
@@ -414,7 +415,9 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         codecs = codecs if codecs is not None else get_default_codecs()
         self._codecs = {codec.name(): codec for codec in codecs}
         self._protocols = resolve_protocols(protocols)
-        self._websocket_allowed_origins = frozenset(websocket_allowed_origins)
+        self._websocket_allowed_origins = resolve_allowed_origins(
+            websocket_allowed_origins
+        )
         self._websocket_allowed_headers = resolve_allowed_headers(
             websocket_allowed_headers
         )

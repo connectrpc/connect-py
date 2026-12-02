@@ -56,6 +56,7 @@ from ._server_shared import (
 from ._shared import decode_message, decompress
 from .code import Code
 from .errors import ConnectError
+from .protocol import ProtocolType
 from .request import Headers, RequestContext
 
 if TYPE_CHECKING:
@@ -367,6 +368,9 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         codecs = codecs if codecs is not None else get_default_codecs()
         self._codecs = {codec.name(): codec for codec in codecs}
         self._protocols = resolve_protocols(protocols)
+        if ProtocolType.WEBSOCKET in self._protocols:
+            msg = f"WSGI applications do not support protocol {ProtocolType.WEBSOCKET}"
+            raise ValueError(msg)
 
     @property
     def path(self) -> str:

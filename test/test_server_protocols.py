@@ -301,6 +301,16 @@ def test_empty_protocols_rejected_sync() -> None:
         HaberdasherWSGIApplication(_FixedHaberdasherSync(), protocols=())
 
 
+def test_websocket_protocol_rejected_sync() -> None:
+    # The annotation only permits HTTPProtocolType, and an untyped caller
+    # gets a runtime error rather than an application that serves nothing.
+    with pytest.raises(ValueError, match="WSGI applications do not support protocol"):
+        HaberdasherWSGIApplication(
+            _FixedHaberdasherSync(),
+            protocols=cast("list[HTTPProtocolType]", [ProtocolType.WEBSOCKET]),
+        )
+
+
 @pytest.mark.parametrize(
     ("protocols", "content_type", "accept_post"), _UNSERVED_PROTOCOL_CASES
 )
