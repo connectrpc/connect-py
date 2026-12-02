@@ -22,6 +22,8 @@ from .connectrpc.example.haberdasher_connect import (
 from .connectrpc.example.haberdasher_pb import Hat, Size
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from asgiref.typing import (
         ASGIReceiveCallable,
         ASGISendCallable,
@@ -35,6 +37,14 @@ if TYPE_CHECKING:
 class _FixedHaberdasher(Haberdasher):
     async def make_hat(self, request: Size, _ctx: RequestContext[Size, Hat], /) -> Hat:
         return Hat(size=request.inches, color="blue")
+
+    async def make_flexible_hat(
+        self, request: AsyncIterator[Size], _ctx: RequestContext[Size, Hat], /
+    ) -> Hat:
+        inches = 0
+        async for size in request:
+            inches = size.inches
+        return Hat(size=inches, color="blue")
 
 
 class _FixedHaberdasherSync(HaberdasherSync):
@@ -58,6 +68,8 @@ class _Connection:
 
 
 _PATH = "/connectrpc.example.Haberdasher/MakeHat"
+# Only RPCs that stream from the client are served over a WebSocket.
+_WEBSOCKET_PATH = "/connectrpc.example.Haberdasher/MakeFlexibleHat"
 
 
 def _websocket_scope(*, extension: bool = True) -> dict[str, Any]:
@@ -65,8 +77,8 @@ def _websocket_scope(*, extension: bool = True) -> dict[str, Any]:
         "type": "websocket",
         "asgi": {"version": "3.0"},
         "http_version": "1.1",
-        "path": _PATH,
-        "raw_path": _PATH.encode(),
+        "path": _WEBSOCKET_PATH,
+        "raw_path": _WEBSOCKET_PATH.encode(),
         "root_path": "",
         "query_string": b"",
         "scheme": "ws",
@@ -137,7 +149,7 @@ def test_empty_protocols_rejected() -> None:
 
 @pytest.mark.anyio
 async def test_websocket_handshake_rejected_by_default() -> None:
-    # Connect-over-WebSocket is only served when asked for.
+    # WebSocket streaming is only served when asked for.
     app = HaberdasherASGIApplication(_FixedHaberdasher())
     connection = _Connection([{"type": "websocket.connect"}])
 

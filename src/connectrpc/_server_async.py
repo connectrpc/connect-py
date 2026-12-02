@@ -361,19 +361,21 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
             codecs: The codecs supported by the server. If unset, defaults to Protocol Buffers
                     binary and JSON codecs.
             protocols: The protocols the server serves. If unset, the Connect,
-                gRPC, and gRPC-Web protocols are served.
+                gRPC, and gRPC-Web protocols are served. WebSocket streaming of
+                client streaming and bidirectional streaming RPCs is only served
+                when listed.
             timeout: The maximum time to handle a request in seconds. A request from the
                 client with a shorter timeout uses the client's timeout. If unset,
                 requests are only limited by the client's timeout.
             websocket_allowed_origins: Origins permitted to open cross-origin
-                Connect-over-WebSocket streams, as in CORS: each is compared exactly
+                WebSocket streams, as in CORS: each is compared exactly
                 with the handshake's Origin header, such as
                 "https://app.example.com", and "*" allows any origin. A handshake
                 from the same host as the Host header, or without an Origin header,
                 is always permitted. Unlike typical CORS, "*" does not prevent the
                 browser from sending cookies or other credentials. It should only
                 be used if using explicit credentials in metadata such as a bearer token.
-            websocket_allowed_headers: Header names a Connect-over-WebSocket client
+            websocket_allowed_headers: Header names a WebSocket streaming client
                 may send in its Leading-Metadata message, the first WebSocket
                 message, matched case-insensitively. A listed name's values replace a
                 handshake header of the same name. Reserved names, such as Cookie or any
@@ -573,12 +575,9 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                         codec_name = query_params.get("encoding", ("",))[0]
                     else:
                         query_params = _UNSET_QUERY_PARAMS
-                        # WebSocket requests use unary-style content types
-                        # (e.g. application/json) even for streams.
                         codec_name = protocol.codec_name_from_content_type(
                             headers.get("content-type", ""),
-                            stream=not isinstance(endpoint, EndpointUnary)
-                            and not is_websocket,
+                            stream=not isinstance(endpoint, EndpointUnary),
                         )
                     codec = self._codecs.get(codec_name)
 
@@ -586,7 +585,6 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                     req_compression: Compression | None = None
                     if codec and not (
                         isinstance(endpoint, EndpointUnary)
-                        and not is_websocket
                         and isinstance(protocol, ConnectServerProtocol)
                     ):
                         req_compression, resp_compression = (
@@ -628,7 +626,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                     if not codec:
                         accept_post = (
                             "application/json, application/proto"
-                            if isinstance(endpoint, EndpointUnary) or is_websocket
+                            if isinstance(endpoint, EndpointUnary)
                             else "application/connect+json, application/connect+proto"
                         )
                         raise HTTPError(
@@ -640,12 +638,9 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                         self._metadata_interceptors, ctx
                     )
                     # We resolve the response protocol before any fallible logic to
-                    # be able to return errors properly. Over WebSocket, unary
-                    # RPCs also use the streaming message flow.
-                    if (
-                        isinstance(endpoint, EndpointUnary)
-                        and not is_websocket
-                        and isinstance(protocol, ConnectServerProtocol)
+                    # be able to return errors properly.
+                    if isinstance(endpoint, EndpointUnary) and isinstance(
+                        protocol, ConnectServerProtocol
                     ):
                         unary = _UnaryResponse(
                             codec,

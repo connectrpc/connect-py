@@ -19,7 +19,11 @@ class ProtocolType(Enum):
     """The gRPC-Web protocol."""
 
     WEBSOCKET = 4
-    """The Connect-over-WebSocket protocol."""
+    """The WebSocket streaming mode of the Connect protocol.
+
+    It carries client streaming and bidirectional streaming RPCs over a
+    WebSocket. Unary and server streaming RPCs are not served over it.
+    """
 
 
 HTTPProtocolType = Literal[

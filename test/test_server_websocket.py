@@ -23,17 +23,50 @@ if TYPE_CHECKING:
     from connectrpc.request import RequestContext
 
 
-# Connect-over-WebSocket is only served when asked for.
+# WebSocket streaming is only served when asked for.
 _PROTOCOLS = (ProtocolType.WEBSOCKET,)
 
 
-class _FixedHaberdasher(Haberdasher):
-    def __init__(self) -> None:
-        self.protocols: list[ProtocolType] = []
+_UNARY_PATH = "/connectrpc.example.Haberdasher/MakeHat"
+_CLIENT_STREAM_PATH = "/connectrpc.example.Haberdasher/MakeFlexibleHat"
+_SERVER_STREAM_PATH = "/connectrpc.example.Haberdasher/MakeSimilarHats"
+_BIDI_STREAM_PATH = "/connectrpc.example.Haberdasher/MakeVariousHats"
 
-    async def make_hat(self, request: Size, ctx: RequestContext[Size, Hat], /) -> Hat:
-        self.protocols.append(ctx.protocol)
+
+async def _last_size(request: AsyncIterator[Size]) -> Size:
+    """Read the client's whole stream, returning its last message."""
+    last = Size()
+    async for size in request:
+        last = size
+    return last
+
+
+class _FixedHaberdasher(Haberdasher):
+    """Makes a blue hat of the last size the client asked for."""
+
+    def __init__(self) -> None:
+        # The protocol of each RPC whose request stream was read to its end.
+        self.protocols: list[ProtocolType] = []
+        # The RPCs dispatched to a handler, by method name.
+        self.dispatched: list[str] = []
+
+    async def make_hat(self, request: Size, _ctx: RequestContext[Size, Hat], /) -> Hat:
+        self.dispatched.append("MakeHat")
         return Hat(size=request.inches, color="blue")
+
+    async def make_flexible_hat(
+        self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
+    ) -> Hat:
+        self.dispatched.append("MakeFlexibleHat")
+        size = await _last_size(request)
+        self.protocols.append(ctx.protocol)
+        return Hat(size=size.inches, color="blue")
+
+    async def make_similar_hats(
+        self, request: Size, _ctx: RequestContext[Size, Hat], /
+    ) -> AsyncIterator[Hat]:
+        self.dispatched.append("MakeSimilarHats")
+        yield Hat(size=request.inches, color="blue")
 
 
 class _Connection:
@@ -62,6 +95,7 @@ def _scope(
     origin: str | None = None,
     host: str = "example.com",
     *,
+    path: str = _CLIENT_STREAM_PATH,
     query_string: bytes = b"",
     http_version: str = "1.1",
 ) -> dict[str, Any]:
@@ -72,8 +106,8 @@ def _scope(
         "type": "websocket",
         "asgi": {"version": "3.0"},
         "http_version": http_version,
-        "path": "/connectrpc.example.Haberdasher/MakeHat",
-        "raw_path": b"/connectrpc.example.Haberdasher/MakeHat",
+        "path": path,
+        "raw_path": path.encode(),
         "root_path": "",
         "query_string": query_string,
         "scheme": "ws",
@@ -287,11 +321,11 @@ async def test_allowed_origins_accepts_generator() -> None:
 async def test_trailer_headers_kept_on_success() -> None:
     # Only an error response's trailer- headers move into the S message.
     class TrailerHaberdasher(_FixedHaberdasher):
-        async def make_hat(
-            self, request: Size, ctx: RequestContext[Size, Hat], /
+        async def make_flexible_hat(
+            self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
         ) -> Hat:
             ctx.response_headers["trailer-x-id"] = "1"
-            return await super().make_hat(request, ctx)
+            return await super().make_flexible_hat(request, ctx)
 
     app = HaberdasherASGIApplication(TrailerHaberdasher(), protocols=_PROTOCOLS)
     connection = _Connection(_rpc_messages(), hang=True)
@@ -312,35 +346,130 @@ async def test_trailer_headers_kept_on_success() -> None:
 
 
 @pytest.mark.anyio
-async def test_unary_handler_cancelled_on_disconnect() -> None:
-    # A unary handler has nothing to poll for a disconnect, so the watch
-    # must cancel it on every event loop.
-    class SleepyHaberdasher(_FixedHaberdasher):
+async def test_handler_stopped_on_disconnect_after_client_end() -> None:
+    # The server keeps reading after the client's C message, so a client that
+    # goes away stops a handler that is still responding. No S message is
+    # sent, since the client can no longer receive it.
+    class EndlessHaberdasher(_FixedHaberdasher):
         def __init__(self) -> None:
             super().__init__()
-            self.completed = False
+            self.stopped = False
 
-        async def make_hat(
-            self, _request: Size, _ctx: RequestContext[Size, Hat], /
-        ) -> Hat:
-            await anyio.sleep(30)
-            self.completed = True
-            return Hat()
+        async def make_various_hats(
+            self, request: AsyncIterator[Size], _ctx: RequestContext[Size, Hat], /
+        ) -> AsyncIterator[Hat]:
+            await _last_size(request)
+            try:
+                while True:
+                    yield Hat(size=1, color="blue")
+                    await anyio.sleep(0.01)
+            finally:
+                self.stopped = True
 
-    service = SleepyHaberdasher()
-    app = HaberdasherASGIApplication(service, protocols=_PROTOCOLS)
+    service = EndlessHaberdasher()
     connection = _Connection(
         [*_rpc_messages(), {"type": "websocket.disconnect", "code": 1001}]
     )
 
-    with anyio.fail_after(5):
-        await app(
-            cast("WebSocketScope", _scope()),
-            cast("ASGIReceiveCallable", connection.receive),
-            cast("ASGISendCallable", connection.send),
-        )
+    _, sent = await _run(_scope(path=_BIDI_STREAM_PATH), connection, service)
 
-    assert not service.completed
+    assert service.stopped
+    assert all(isinstance(m, str) and m[0] in "MB" for m in sent)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param(_UNARY_PATH, id="unary"),
+        pytest.param(_SERVER_STREAM_PATH, id="server-stream"),
+    ],
+)
+@pytest.mark.anyio
+async def test_websocket_rejects_rpc_that_does_not_stream_from_client(
+    path: str,
+) -> None:
+    # The RPC is refused in-band once the handshake is accepted, without
+    # waiting for the client's Leading-Metadata message, which never comes.
+    connection = _Connection([{"type": "websocket.connect"}], hang=True)
+
+    service, sent = await _run(_scope(path=path), connection)
+
+    assert connection.sent[0] == {
+        "type": "websocket.accept",
+        "subprotocol": "connectrpc.1+json",
+        "headers": [],
+    }
+    assert sent == [
+        "M[]",
+        json_end_stream_error(
+            "unimplemented",
+            f"procedure at path {path} is not client streaming or bidirectional "
+            "streaming, so it is not served over a WebSocket",
+        ),
+        1000,
+    ]
+    assert service.dispatched == []
+
+
+@pytest.mark.anyio
+async def test_websocket_origin_checked_before_rpc_is_refused() -> None:
+    # A page from another origin must not be able to read the in-band error,
+    # so the origin check rejects the handshake before the upgrade.
+    connection = _Connection([{"type": "websocket.connect"}], hang=True)
+
+    service, _ = await _run(
+        _scope("https://evil.example.org", path=_UNARY_PATH), connection
+    )
+
+    assert connection.sent == [
+        {"type": "websocket.http.response.start", "status": 403, "headers": []},
+        {"type": "websocket.http.response.body", "body": b""},
+    ]
+    assert service.dispatched == []
+
+
+@pytest.mark.anyio
+async def test_websocket_rejects_unknown_procedure() -> None:
+    path = "/connectrpc.example.Haberdasher/MakeNothing"
+    connection = _Connection([{"type": "websocket.connect"}], hang=True)
+
+    service, sent = await _run(_scope(path=path), connection)
+
+    assert sent == [
+        "M[]",
+        json_end_stream_error("unimplemented", f"no procedure at path {path}"),
+        1000,
+    ]
+    assert service.dispatched == []
+
+
+@pytest.mark.anyio
+async def test_websocket_serves_bidi_stream() -> None:
+    class EchoingHaberdasher(_FixedHaberdasher):
+        async def make_various_hats(
+            self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
+        ) -> AsyncIterator[Hat]:
+            self.protocols.append(ctx.protocol)
+            async for size in request:
+                yield Hat(size=size.inches, color="blue")
+
+    messages = _rpc_messages()
+    messages.insert(3, {"type": "websocket.receive", "text": 'B{"inches": 12}'})
+
+    service, sent = await _run(
+        _scope(path=_BIDI_STREAM_PATH),
+        _Connection(messages, hang=True),
+        EchoingHaberdasher(),
+    )
+
+    assert sent == [
+        "M[]",
+        'B{"size":10,"color":"blue"}',
+        'B{"size":12,"color":"blue"}',
+        "S{}",
+        1000,
+    ]
+    assert service.protocols == [ProtocolType.WEBSOCKET]
 
 
 @pytest.mark.anyio
@@ -362,8 +491,6 @@ async def test_oversized_message_ends_stream_when_handler_catches_error() -> Non
         CatchingHaberdasher(), protocols=_PROTOCOLS, read_max_bytes=8
     )
     scope = _scope()
-    scope["path"] = "/connectrpc.example.Haberdasher/MakeFlexibleHat"
-    scope["raw_path"] = scope["path"].encode()
     connection = _Connection(
         [
             {"type": "websocket.connect"},
@@ -428,10 +555,11 @@ async def test_websocket_trims_metadata_whitespace() -> None:
     # Leading and trailing space and tab are not part of a value, and an
     # empty value is valid.
     class EchoingHaberdasher(_FixedHaberdasher):
-        async def make_hat(
-            self, request: Size, ctx: RequestContext[Size, Hat], /
+        async def make_flexible_hat(
+            self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
         ) -> Hat:
-            return Hat(size=request.inches, color=ctx.request_headers["x-custom"])
+            size = await _last_size(request)
+            return Hat(size=size.inches, color=ctx.request_headers["x-custom"])
 
     app = HaberdasherASGIApplication(
         EchoingHaberdasher(),
@@ -524,12 +652,12 @@ async def test_websocket_undecodable_body_is_protocol_error(body: str) -> None:
 @pytest.mark.anyio
 async def test_websocket_reserved_response_header_fails_rpc() -> None:
     class ReservedHeaderHaberdasher(_FixedHaberdasher):
-        async def make_hat(
-            self, request: Size, ctx: RequestContext[Size, Hat], /
+        async def make_flexible_hat(
+            self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
         ) -> Hat:
             ctx.response_headers["connect-custom"] = "1"
             ctx.response_headers["x-custom"] = "1"
-            return await super().make_hat(request, ctx)
+            return await super().make_flexible_hat(request, ctx)
 
     _, sent = await _run(
         _scope(), _Connection(_rpc_messages(), hang=True), ReservedHeaderHaberdasher()
@@ -548,12 +676,12 @@ async def test_websocket_reserved_response_header_fails_rpc() -> None:
 @pytest.mark.anyio
 async def test_websocket_reserved_response_trailer_fails_rpc() -> None:
     class ReservedTrailerHaberdasher(_FixedHaberdasher):
-        async def make_hat(
-            self, request: Size, ctx: RequestContext[Size, Hat], /
+        async def make_flexible_hat(
+            self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
         ) -> Hat:
             ctx.response_trailers["connect-custom"] = "1"
             ctx.response_trailers["x-custom"] = "1"
-            return await super().make_hat(request, ctx)
+            return await super().make_flexible_hat(request, ctx)
 
     _, sent = await _run(
         _scope(), _Connection(_rpc_messages(), hang=True), ReservedTrailerHaberdasher()
@@ -577,10 +705,13 @@ class _HeaderEchoingHaberdasher(_FixedHaberdasher):
         super().__init__()
         self._header = header
 
-    async def make_hat(self, request: Size, ctx: RequestContext[Size, Hat], /) -> Hat:
+    async def make_flexible_hat(
+        self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
+    ) -> Hat:
+        size = await _last_size(request)
         self.protocols.append(ctx.protocol)
         values = ctx.request_headers.getall(self._header)
-        return Hat(size=request.inches, color=",".join(values))
+        return Hat(size=size.inches, color=",".join(values))
 
 
 @pytest.mark.anyio
@@ -759,8 +890,6 @@ async def test_protocol_error_ends_stream_when_handler_catches_error(
     # A protocol error ends the stream. The handler must not be able to
     # skip the offending message and complete the RPC.
     scope = _scope()
-    scope["path"] = "/connectrpc.example.Haberdasher/MakeFlexibleHat"
-    scope["raw_path"] = scope["path"].encode()
     connection = _Connection(
         [
             {"type": "websocket.connect"},
@@ -820,11 +949,11 @@ async def test_websocket_server_timeout_starts_at_handshake() -> None:
             return message
 
     class SlowHaberdasher(_FixedHaberdasher):
-        async def make_hat(
-            self, request: Size, ctx: RequestContext[Size, Hat], /
+        async def make_flexible_hat(
+            self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
         ) -> Hat:
             await anyio.sleep(0.2)
-            return await super().make_hat(request, ctx)
+            return await super().make_flexible_hat(request, ctx)
 
     app = HaberdasherASGIApplication(
         SlowHaberdasher(), protocols=_PROTOCOLS, timeout=0.3

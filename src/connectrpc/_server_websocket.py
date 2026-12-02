@@ -1,4 +1,4 @@
-"""Server support for the Connect-over-WebSocket protocol."""
+"""Server support for WebSocket streaming, a mode of the Connect protocol."""
 
 from __future__ import annotations
 
@@ -13,11 +13,13 @@ from urllib.parse import parse_qs
 from ._codec import CODEC_NAME_JSON
 from ._loop import current_loop
 from ._protocol import ConnectWireError
+from ._protocol_connect import CONNECT_STREAMING_CONTENT_TYPE_PREFIX
+from ._server_shared import EndpointBidiStream, EndpointClientStream
 from .code import Code
 from .errors import ConnectError
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Iterable
+    from collections.abc import Container, Iterable, Mapping
 
     from asgiref.typing import (
         ASGIReceiveCallable,
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
     )
 
     from ._headers import Headers
+    from ._server_shared import Endpoint
 
 _MARKER_BODY = "B"
 _MARKER_METADATA = "M"
@@ -117,7 +120,7 @@ class _StreamState:
 
 @dataclass(frozen=True, slots=True)
 class WebSocketStream:
-    """An accepted Connect-over-WebSocket stream, adapted to an HTTP request.
+    """An accepted WebSocket stream, adapted to a Connect streaming request.
 
     receive and send translate between marked WebSocket messages and
     enveloped HTTP body chunks.
@@ -151,14 +154,14 @@ async def upgrade_websocket(
     receive: ASGIReceiveCallable,
     send: ASGISendCallable,
     *,
-    endpoints: Container[str],
+    endpoints: Mapping[str, Endpoint],
     codecs: Iterable[str],
     read_max_bytes: int | None,
     allowed_origins: Container[str] = frozenset(),
     allowed_headers: Container[str] = frozenset(),
     server_timeout: float | None = None,
 ) -> WebSocketStream | None:
-    """Establish a Connect-over-WebSocket stream and adapt it to HTTP.
+    """Establish a WebSocket stream and adapt it to a Connect streaming request.
 
     Negotiates the subprotocol, validates the handshake, and consumes the
     client's Leading-Metadata message. Returns None when the RPC must not be
@@ -177,8 +180,8 @@ async def upgrade_websocket(
         None,
     )
     if subprotocol is None:
-        # The client is not speaking Connect-over-WebSocket, or offered no
-        # token whose codec this server supports.
+        # The client is not asking for a Connect stream, or offered no token
+        # whose codec this server supports.
         await _reject_handshake(scope, send, HTTPStatus.BAD_REQUEST)
         return None
 
@@ -210,18 +213,31 @@ async def upgrade_websocket(
     codec_name = _SUBPROTOCOL_CODECS[subprotocol]
 
     path = scope["path"]
-    if path not in endpoints:
-        if scope["root_path"] and path.removeprefix(scope["root_path"]) in endpoints:
-            path = path.removeprefix(scope["root_path"])
-        else:
-            await _fail_rpc(
-                send,
-                ConnectError(
-                    Code.UNIMPLEMENTED, f"no procedure at path {scope['path']}"
-                ),
-                _CLOSE_NORMAL,
-            )
-            return None
+    endpoint = endpoints.get(path)
+    if endpoint is None and scope["root_path"]:
+        # The application was mounted at some root so try stripping the prefix.
+        path = path.removeprefix(scope["root_path"])
+        endpoint = endpoints.get(path)
+    if endpoint is None:
+        await _fail_rpc(
+            send,
+            ConnectError(Code.UNIMPLEMENTED, f"no procedure at path {scope['path']}"),
+            _CLOSE_NORMAL,
+        )
+        return None
+    if not isinstance(endpoint, (EndpointClientStream, EndpointBidiStream)):
+        # Only RPCs that stream from the client are carried over a WebSocket.
+        # The others are served over HTTP.
+        await _fail_rpc(
+            send,
+            ConnectError(
+                Code.UNIMPLEMENTED,
+                f"procedure at path {scope['path']} is not client streaming "
+                "or bidirectional streaming, so it is not served over a WebSocket",
+            ),
+            _CLOSE_NORMAL,
+        )
+        return None
 
     query_params = parse_qs(
         scope.get("query_string", b"").decode(), keep_blank_values=True
@@ -317,7 +333,7 @@ async def upgrade_websocket(
     ]:
         del headers[name]
     headers.update(metadata)
-    headers["content-type"] = [f"application/{codec_name}"]
+    headers["content-type"] = [f"{CONNECT_STREAMING_CONTENT_TYPE_PREFIX}{codec_name}"]
     if deadline is not None:
         # The shared control flow reads the deadline from this header, as
         # the time left of a deadline that started at the handshake. The

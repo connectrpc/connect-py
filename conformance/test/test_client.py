@@ -28,7 +28,7 @@ _skipped_tests_sync = [
 # but we don't seem to see failures in other repos so maybe not.
 _flaky_tests = ["--known-flaky", "**/HTTPVersion:1/**/(grpc server impl)/**"]
 
-# The client does not implement the Connect-over-WebSocket protocol, which
+# The client does not implement Connect's WebSocket streaming, which
 # is aimed at servers handling requests from web browsers.
 _skipped_tests = [
     "--skip",
