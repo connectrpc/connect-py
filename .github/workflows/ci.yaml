@@ -8,8 +8,6 @@ on:
 
 permissions:
   contents: read
-  attestations: write
-  id-token: write
 
 concurrency:
   # Cancel in-progress jobs for PRs only
