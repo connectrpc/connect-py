@@ -126,7 +126,6 @@ jobs:
 
   wheels:
     runs-on: ubuntu-26.04
-    needs: ci
     steps:
       - uses: actions/checkout@v7.0.1
         with:
