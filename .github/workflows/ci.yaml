@@ -8,8 +8,6 @@ on:
 
 permissions:
   contents: read
-  attestations: write
-  id-token: write
 
 concurrency:
   # Cancel in-progress jobs for PRs only
@@ -21,6 +19,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
         resolution: ["highest", "lowest-direct"]
         os:
@@ -30,26 +29,20 @@ jobs:
         python:
           - "3.11"
           - "3.15"
-        coverage:
-          - "nocov"
         # Test oldest and newest on all OS's, but others only on one
         # to save CI load.
         include:
           - os: ubuntu-26.04
             python: "3.12"
-            coverage: "nocov"
             resolution: "lowest-direct"
           - os: ubuntu-26.04
             python: "3.13"
-            coverage: "nocov"
             resolution: "lowest-direct"
           - os: ubuntu-26.04
             python: "3.14"
-            coverage: "nocov"
             resolution: "lowest-direct"
           - os: ubuntu-26.04
             python: "3.14t"
-            coverage: "nocov"
             resolution: "lowest-direct"
           # Enable coverage on just one job
           - os: ubuntu-26.04
@@ -58,7 +51,6 @@ jobs:
             resolution: "lowest-direct"
           - os: ubuntu-26.04
             python: "3.15t"
-            coverage: "nocov"
             resolution: "lowest-direct"
     env:
       # Shared env variables for all the tests
@@ -126,7 +118,6 @@ jobs:
 
   wheels:
     runs-on: ubuntu-26.04
-    needs: ci
     steps:
       - uses: actions/checkout@v7.0.1
         with:

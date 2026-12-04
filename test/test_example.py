@@ -14,7 +14,11 @@ from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest
 
 @pytest.fixture(scope="module")
 def sync_server():
-    with make_server("", 0, wsgi_app) as httpd:
+    with pytest.MonkeyPatch.context() as mp:
+        # HTTPServer looks up its own hostname, which takes 35s on macOS CI runners.
+        mp.setattr("socket.getfqdn", lambda name: name)
+        httpd = make_server("", 0, wsgi_app)
+    with httpd:
         thread = threading.Thread(target=httpd.serve_forever)
         thread.daemon = True
         thread.start()
