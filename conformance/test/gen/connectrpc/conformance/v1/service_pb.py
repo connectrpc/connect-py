@@ -73,7 +73,7 @@ class UnaryResponseDefinition(Message[_UnaryResponseDefinitionFields]):
             server under test, you can ignore this field or respond with an error if the
             server receives a request where it is set.
 
-            It is the PROTOCOL_CONNECT_WEBSOCKET counterpart of raw_response.
+            It is the WebSocket counterpart of raw_response.
 
             ```proto
             optional connectrpc.conformance.v1.RawWebSocketResponse raw_websocket_response = 7;
@@ -164,7 +164,7 @@ class StreamResponseDefinition(Message[_StreamResponseDefinitionFields]):
             server under test, you can ignore this field or respond with an error if the
             server receives a request where it is set.
 
-            It is the PROTOCOL_CONNECT_WEBSOCKET counterpart of raw_response.
+            It is the WebSocket counterpart of raw_response.
 
             ```proto
             optional connectrpc.conformance.v1.RawWebSocketResponse raw_websocket_response = 7;

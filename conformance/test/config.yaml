@@ -5,7 +5,6 @@ features:
     - HTTP_VERSION_3
   protocols:
     - PROTOCOL_CONNECT
-    - PROTOCOL_CONNECT_WEBSOCKET
     - PROTOCOL_GRPC
     - PROTOCOL_GRPC_WEB
   codecs:
@@ -28,6 +27,7 @@ features:
   supports_trailers: true
   supports_half_duplex_bidi_over_http1: true
   supports_connect_get: true
+  supports_websocket: true
   # This currently only tests the server
   # https://github.com/connectrpc/conformance/issues/1018
   supports_message_receive_limit: true

@@ -441,6 +441,8 @@ read_max_bytes = os.getenv("READ_MAX_BYTES")
 if read_max_bytes is not None:
     read_max_bytes = int(read_max_bytes)
 
+# The runner says whether the server must accept WebSocket streaming.
+use_websocket = os.getenv("USE_WEBSOCKET") == "1"
 # The runner sends the names the server's allow list must hold exactly.
 websocket_allowed_headers = tuple(
     name for name in os.getenv("WEBSOCKET_ALLOWED_HEADERS", "").split(",") if name
@@ -448,7 +450,11 @@ websocket_allowed_headers = tuple(
 
 asgi_app = ConformanceServiceASGIApplication(
     TestService(),
-    protocols=tuple(ProtocolType),
+    protocols=tuple(
+        protocol
+        for protocol in ProtocolType
+        if use_websocket or protocol is not ProtocolType.WEBSOCKET
+    ),
     read_max_bytes=read_max_bytes,
     compressions=(GzipCompression(), ZstdCompression(), BrotliCompression()),
     codecs=(proto_binary_codec(), proto_json_codec(_REGISTRY)),
@@ -471,6 +477,7 @@ def _server_env(request: ServerCompatRequest) -> dict[str, str]:
     }
     if request.message_receive_limit:
         env["READ_MAX_BYTES"] = str(request.message_receive_limit)
+    env["USE_WEBSOCKET"] = str(int(request.use_websocket))
     env["WEBSOCKET_ALLOWED_HEADERS"] = ",".join(request.websocket_allowed_headers)
     return env
 
@@ -639,6 +646,7 @@ async def serve_pyvoy(
     async def start():
         # Currently explicit env not accepted but it's safe to set it here.
         os.environ["READ_MAX_BYTES"] = str(request.message_receive_limit)
+        os.environ["USE_WEBSOCKET"] = str(int(request.use_websocket))
         os.environ["WEBSOCKET_ALLOWED_HEADERS"] = ",".join(
             request.websocket_allowed_headers
         )
