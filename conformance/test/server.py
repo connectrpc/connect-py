@@ -496,7 +496,7 @@ async def serve_granian(
     # we can set max-servers=1 in the runner.
     # ref: https://github.com/emmett-framework/granian/issues/711
     port = _find_free_port()
-    workers = 8
+    workers = 2
     # Without a kill timeout, granian can wait indefinitely on SIGTERM for
     # workers to stop.
     args = [f"--port={port}", f"--workers={workers}", "--workers-kill-timeout=1"]
