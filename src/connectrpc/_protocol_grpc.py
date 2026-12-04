@@ -104,7 +104,7 @@ class GRPCServerProtocol:
     ) -> tuple[Compression | None, Compression]:
         req_compression_name = headers.get(GRPC_HEADER_COMPRESSION) or "identity"
         req_compression = compressions.get(req_compression_name)
-        accept_compression = headers.get(GRPC_HEADER_ACCEPT_COMPRESSION, "")
+        accept_compression = headers.getall(GRPC_HEADER_ACCEPT_COMPRESSION)
         resp_compression = negotiate_compression(accept_compression, compressions)
         return req_compression, resp_compression
 

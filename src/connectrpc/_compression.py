@@ -48,12 +48,13 @@ def resolve_compressions(
 
 
 def negotiate_compression(
-    accept_encoding: str, compressions: dict[str, Compression]
+    accept_encodings: Iterable[str], compressions: dict[str, Compression]
 ) -> Compression:
-    for accept in accept_encoding.split(","):
-        compression = compressions.get(accept.strip())
-        if compression:
-            return compression
+    for accept_encoding in accept_encodings:
+        for accept in accept_encoding.split(","):
+            compression = compressions.get(accept.strip())
+            if compression:
+                return compression
     return _identity
 
 
