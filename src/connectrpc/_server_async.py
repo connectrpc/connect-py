@@ -47,8 +47,6 @@ from ._server_shared import (
     check_deadline,
     method_info,
     method_url,
-    resolve_protocols,
-    unserved_protocol_error,
 )
 from ._server_websocket import (
     WebSocketStream,
@@ -61,7 +59,6 @@ from ._server_websocket import (
 from ._shared import DecodeError, decode_message, decompress
 from .code import Code
 from .errors import ConnectError
-from .protocol import ProtocolType
 from .request import Headers, RequestContext
 
 if TYPE_CHECKING:
@@ -306,8 +303,8 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
-        protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
+        websocket: bool = False,
         websocket_allowed_origins: Iterable[str] = (),
         websocket_allowed_headers: Iterable[str] = (),
     ) -> None: ...
@@ -326,8 +323,8 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
-        protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
+        websocket: bool = False,
         websocket_allowed_origins: Iterable[str] = (),
         websocket_allowed_headers: Iterable[str] = (),
     ) -> None: ...
@@ -342,8 +339,8 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
-        protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
+        websocket: bool = False,
         websocket_allowed_origins: Iterable[str] = (),
         websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
@@ -361,13 +358,12 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                           If set to empty, disables compression.
             codecs: The codecs supported by the server. If unset, defaults to Protocol Buffers
                     binary and JSON codecs.
-            protocols: The protocols the server serves. If unset, the Connect,
-                gRPC, and gRPC-Web protocols are served. WebSocket streaming of
-                client streaming and bidirectional streaming RPCs is only served
-                when listed.
             timeout: The maximum time to handle a request in seconds. A request from the
                 client with a shorter timeout uses the client's timeout. If unset,
                 requests are only limited by the client's timeout.
+            websocket: Whether to serve client streaming and bidirectional streaming
+                RPCs of the Connect protocol over a WebSocket, in addition to HTTP.
+                If unset, a WebSocket handshake is rejected.
             websocket_allowed_origins: Origins permitted to open cross-origin
                 WebSocket streams, as in CORS: each is compared exactly
                 with the handshake's Origin header, such as
@@ -414,7 +410,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         self._compressions = resolve_compressions(compressions)
         codecs = codecs if codecs is not None else get_default_codecs()
         self._codecs = {codec.name(): codec for codec in codecs}
-        self._protocols = resolve_protocols(protocols)
+        self._websocket = websocket
         self._websocket_allowed_origins = resolve_allowed_origins(
             websocket_allowed_origins
         )
@@ -448,7 +444,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
 
         websocket: WebSocketStream | None = None
         if scope["type"] == "websocket":
-            if ProtocolType.WEBSOCKET not in self._protocols:
+            if not self._websocket:
                 await reject_websocket(scope, receive, send)
                 return
             websocket = await upgrade_websocket(
@@ -513,7 +509,6 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         *,
         websocket: WebSocketStream | None = None,
     ) -> None:
-        is_websocket = websocket is not None
         loop = current_loop()
         receiver = _RequestReceiver(receive, loop.event())
         sender = _ResponseSender(send)
@@ -535,11 +530,6 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
             # to the server as it is too late for us to be able to do anything.
             async with (timeout := loop.timeout_at(None)):
                 try:
-                    if not is_websocket and self._protocols == {ProtocolType.WEBSOCKET}:
-                        raise HTTPError(
-                            HTTPStatus.UPGRADE_REQUIRED, [("upgrade", "websocket")]
-                        )
-
                     path = scope["path"]
                     endpoint = endpoints.get(path)
                     if not endpoint and scope["root_path"]:
@@ -557,13 +547,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                     )
 
                     content_type = headers.get("content-type", "")
-                    protocol = negotiate_server_protocol(
-                        content_type, websocket=is_websocket
-                    )
-                    if protocol._protocol_type not in self._protocols:
-                        raise unserved_protocol_error(
-                            self._protocols, unary=isinstance(endpoint, EndpointUnary)
-                        )
+                    protocol = negotiate_server_protocol(content_type)
                     if (
                         protocol.uses_trailers()
                         and "http.response.trailers"
@@ -620,7 +604,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                     if (timeout_ms := ctx.timeout_ms) is not None:
                         deadline = loop.time() + timeout_ms / 1000
                         timeout.reschedule(deadline)
-                    if is_websocket:
+                    if websocket is not None:
                         # The upgrade injects this header to carry the
                         # deadline into the request context. The protocol
                         # keeps it out of the effective headers.

@@ -56,7 +56,6 @@ from connectrpc.compression.brotli import BrotliCompression
 from connectrpc.compression.gzip import GzipCompression
 from connectrpc.compression.zstd import ZstdCompression
 from connectrpc.errors import ConnectError
-from connectrpc.protocol import ProtocolType
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -450,14 +449,10 @@ websocket_allowed_headers = tuple(
 
 asgi_app = ConformanceServiceASGIApplication(
     TestService(),
-    protocols=tuple(
-        protocol
-        for protocol in ProtocolType
-        if use_websocket or protocol is not ProtocolType.WEBSOCKET
-    ),
     read_max_bytes=read_max_bytes,
     compressions=(GzipCompression(), ZstdCompression(), BrotliCompression()),
     codecs=(proto_binary_codec(), proto_json_codec(_REGISTRY)),
+    websocket=use_websocket,
     websocket_allowed_headers=websocket_allowed_headers,
 )
 wsgi_app = ConformanceServiceWSGIApplication(

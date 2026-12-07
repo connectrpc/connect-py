@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from connectrpc.codec import Codec
     from connectrpc.compression import Compression
     from connectrpc.interceptor import Interceptor, InterceptorSync
-    from connectrpc.protocol import HTTPProtocolType
     from connectrpc.request import Headers, RequestContext
 
 
@@ -92,8 +91,8 @@ class HaberdasherASGIApplication(ConnectASGIApplication[Haberdasher]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = _DEFAULT_CODECS,
-        protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
+        websocket: bool = False,
         websocket_allowed_origins: Iterable[str] = (),
         websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
@@ -104,8 +103,8 @@ class HaberdasherASGIApplication(ConnectASGIApplication[Haberdasher]):
             read_max_bytes=read_max_bytes,
             compressions=compressions,
             codecs=codecs,
-            protocols=protocols,
             timeout=timeout,
+            websocket=websocket,
             websocket_allowed_origins=websocket_allowed_origins,
             websocket_allowed_headers=websocket_allowed_headers,
         )
@@ -190,7 +189,7 @@ class HaberdasherClient(ConnectClient):
         address: str,
         *,
         codec: Codec | None = _PROTO_BINARY_CODEC,
-        protocol: HTTPProtocolType = ProtocolType.CONNECT,
+        protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
         send_compression: Compression | None = _GZIP_COMPRESSION,
         timeout_ms: int | None = None,
@@ -398,7 +397,6 @@ class HaberdasherWSGIApplication(ConnectWSGIApplication[HaberdasherSync]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = _DEFAULT_CODECS,
-        protocols: Iterable[HTTPProtocolType] | None = None,
         timeout: float | None = None,
     ) -> None:
         super().__init__(
@@ -408,7 +406,6 @@ class HaberdasherWSGIApplication(ConnectWSGIApplication[HaberdasherSync]):
             read_max_bytes=read_max_bytes,
             compressions=compressions,
             codecs=codecs,
-            protocols=protocols,
             timeout=timeout,
         )
 
@@ -492,7 +489,7 @@ class HaberdasherClientSync(ConnectClientSync):
         address: str,
         *,
         codec: Codec | None = _PROTO_BINARY_CODEC,
-        protocol: HTTPProtocolType = ProtocolType.CONNECT,
+        protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
         send_compression: Compression | None = _GZIP_COMPRESSION,
         timeout_ms: int | None = None,

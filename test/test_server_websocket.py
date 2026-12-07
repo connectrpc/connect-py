@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from typing import TYPE_CHECKING, Any, cast
+from wsgiref.util import setup_testing_defaults
 
 import anyio
 import pytest
 
 from connectrpc.errors import ConnectError
-from connectrpc.protocol import ProtocolType
 
 from .connectrpc.example.haberdasher_connect import (
     Haberdasher,
     HaberdasherASGIApplication,
+    HaberdasherSync,
+    HaberdasherWSGIApplication,
 )
 from .connectrpc.example.haberdasher_pb import Hat, Size
 
@@ -21,10 +24,6 @@ if TYPE_CHECKING:
     from asgiref.typing import ASGIReceiveCallable, ASGISendCallable, WebSocketScope
 
     from connectrpc.request import RequestContext
-
-
-# WebSocket streaming is only served when asked for.
-_PROTOCOLS = (ProtocolType.WEBSOCKET,)
 
 
 _UNARY_PATH = "/connectrpc.example.Haberdasher/MakeHat"
@@ -45,8 +44,8 @@ class _FixedHaberdasher(Haberdasher):
     """Makes a blue hat of the last size the client asked for."""
 
     def __init__(self) -> None:
-        # The protocol of each RPC whose request stream was read to its end.
-        self.protocols: list[ProtocolType] = []
+        # The number of RPCs whose request stream was read to its end.
+        self.served = 0
         # The RPCs dispatched to a handler, by method name.
         self.dispatched: list[str] = []
 
@@ -55,11 +54,11 @@ class _FixedHaberdasher(Haberdasher):
         return Hat(size=request.inches, color="blue")
 
     async def make_flexible_hat(
-        self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
+        self, request: AsyncIterator[Size], _ctx: RequestContext[Size, Hat], /
     ) -> Hat:
         self.dispatched.append("MakeFlexibleHat")
         size = await _last_size(request)
-        self.protocols.append(ctx.protocol)
+        self.served += 1
         return Hat(size=size.inches, color="blue")
 
     async def make_similar_hats(
@@ -67,6 +66,10 @@ class _FixedHaberdasher(Haberdasher):
     ) -> AsyncIterator[Hat]:
         self.dispatched.append("MakeSimilarHats")
         yield Hat(size=request.inches, color="blue")
+
+
+class _HaberdasherSync(HaberdasherSync):
+    """Serves no RPCs of its own."""
 
 
 class _Connection:
@@ -157,7 +160,7 @@ async def test_websocket_origin_check(
 ) -> None:
     service = _FixedHaberdasher()
     app = HaberdasherASGIApplication(
-        service, protocols=_PROTOCOLS, websocket_allowed_origins=allowed_origins
+        service, websocket=True, websocket_allowed_origins=allowed_origins
     )
     connection = _Connection(_rpc_messages(), hang=True)
 
@@ -182,12 +185,83 @@ async def test_websocket_origin_check(
             if m["type"] == "websocket.send" and (m.get("text") or "").startswith("B")
         ]
         assert bodies == ['B{"size":10,"color":"blue"}']
-        assert service.protocols == [ProtocolType.WEBSOCKET]
+        assert service.served == 1
     else:
         assert connection.sent == [
             {"type": "websocket.http.response.start", "status": 403, "headers": []},
             {"type": "websocket.http.response.body", "body": b""},
         ]
+
+
+@pytest.mark.parametrize(
+    ("extension", "sent"),
+    [
+        pytest.param(
+            True,
+            [
+                {"type": "websocket.http.response.start", "status": 400, "headers": []},
+                {"type": "websocket.http.response.body", "body": b""},
+            ],
+            id="http-response",
+        ),
+        # Without the extension, a close before the accept makes the server
+        # reject the handshake, though with its own status code.
+        pytest.param(
+            False,
+            [{"type": "websocket.close", "code": 1002, "reason": None}],
+            id="close",
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_websocket_handshake_rejected_by_default(
+    extension: bool, sent: list[dict[str, Any]]
+) -> None:
+    # WebSocket streaming is only served when asked for.
+    service = _FixedHaberdasher()
+    app = HaberdasherASGIApplication(service)
+    connection = _Connection(_rpc_messages(), hang=True)
+    scope = _scope()
+    if not extension:
+        scope["extensions"] = {}
+
+    with anyio.fail_after(5):
+        await app(
+            cast("WebSocketScope", scope),
+            cast("ASGIReceiveCallable", connection.receive),
+            cast("ASGISendCallable", connection.send),
+        )
+
+    assert connection.sent == sent
+    assert service.dispatched == []
+
+
+@pytest.mark.parametrize(
+    ("connection", "upgrade"),
+    [("Upgrade", "websocket"), ("keep-alive, upgrade", "WebSocket")],
+)
+def test_websocket_handshake_rejected_sync(connection: str, upgrade: str) -> None:
+    # A WSGI application only serves requests over HTTP.
+    app = HaberdasherWSGIApplication(_HaberdasherSync())
+    environ: dict[str, Any] = {
+        "REQUEST_METHOD": "GET",
+        "PATH_INFO": _CLIENT_STREAM_PATH,
+        "HTTP_CONNECTION": connection,
+        "HTTP_UPGRADE": upgrade,
+        "HTTP_SEC_WEBSOCKET_PROTOCOL": "connectrpc.1+json",
+        "wsgi.input": BytesIO(),
+    }
+    setup_testing_defaults(environ)
+    statuses: list[str] = []
+
+    def start_response(
+        status: str, _headers: list[tuple[str, str]], _exc_info: object = None
+    ) -> None:
+        statuses.append(status)
+
+    list(app(environ, cast("Any", start_response)))
+
+    assert statuses == ["400 Bad Request"]
 
 
 async def _run(
@@ -201,7 +275,7 @@ async def _run(
     if service is None:
         service = _FixedHaberdasher()
     app = HaberdasherASGIApplication(
-        service, protocols=_PROTOCOLS, websocket_allowed_headers=allowed_headers
+        service, websocket=True, websocket_allowed_headers=allowed_headers
     )
     with anyio.fail_after(5):
         await app(
@@ -234,7 +308,7 @@ async def test_websocket_deadline_bounds_leading_metadata() -> None:
         'S{"error": {"code": "deadline_exceeded", "message": "Request timed out"}}',
         1000,
     ]
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.anyio
@@ -247,7 +321,7 @@ async def test_websocket_rejects_http2_handshake() -> None:
         {"type": "websocket.http.response.start", "status": 400, "headers": []},
         {"type": "websocket.http.response.body", "body": b""},
     ]
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.anyio
@@ -263,7 +337,7 @@ async def test_websocket_sends_nothing_after_disconnect() -> None:
     assert connection.sent == [
         {"type": "websocket.accept", "subprotocol": "connectrpc.1+json", "headers": []}
     ]
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.parametrize("value", ["a\\u0001b", "a\\u007fb", "a\\nb", "a\\u0000b"])
@@ -282,7 +356,7 @@ async def test_websocket_rejects_control_characters_in_metadata(value: str) -> N
         ),
         1002,
     ]
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.anyio
@@ -293,7 +367,7 @@ async def test_websocket_accepts_tab_in_metadata() -> None:
     service, sent = await _run(_scope(), _Connection(messages, hang=True))
 
     assert sent == ["M[]", 'B{"size":10,"color":"blue"}', "S{}", 1000]
-    assert service.protocols == [ProtocolType.WEBSOCKET]
+    assert service.served == 1
 
 
 @pytest.mark.anyio
@@ -302,7 +376,7 @@ async def test_allowed_origins_accepts_generator() -> None:
     service = _FixedHaberdasher()
     app = HaberdasherASGIApplication(
         service,
-        protocols=_PROTOCOLS,
+        websocket=True,
         websocket_allowed_origins=(p for p in ["https://app.example.org"]),
     )
     connection = _Connection(_rpc_messages(), hang=True)
@@ -314,7 +388,7 @@ async def test_allowed_origins_accepts_generator() -> None:
             cast("ASGISendCallable", connection.send),
         )
 
-    assert service.protocols == [ProtocolType.WEBSOCKET]
+    assert service.served == 1
 
 
 @pytest.mark.anyio
@@ -327,7 +401,7 @@ async def test_trailer_headers_kept_on_success() -> None:
             ctx.response_headers["trailer-x-id"] = "1"
             return await super().make_flexible_hat(request, ctx)
 
-    app = HaberdasherASGIApplication(TrailerHaberdasher(), protocols=_PROTOCOLS)
+    app = HaberdasherASGIApplication(TrailerHaberdasher(), websocket=True)
     connection = _Connection(_rpc_messages(), hang=True)
 
     with anyio.fail_after(5):
@@ -447,9 +521,9 @@ async def test_websocket_rejects_unknown_procedure() -> None:
 async def test_websocket_serves_bidi_stream() -> None:
     class EchoingHaberdasher(_FixedHaberdasher):
         async def make_various_hats(
-            self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
+            self, request: AsyncIterator[Size], _ctx: RequestContext[Size, Hat], /
         ) -> AsyncIterator[Hat]:
-            self.protocols.append(ctx.protocol)
+            self.served += 1
             async for size in request:
                 yield Hat(size=size.inches, color="blue")
 
@@ -469,7 +543,7 @@ async def test_websocket_serves_bidi_stream() -> None:
         "S{}",
         1000,
     ]
-    assert service.protocols == [ProtocolType.WEBSOCKET]
+    assert service.served == 1
 
 
 @pytest.mark.anyio
@@ -488,7 +562,7 @@ async def test_oversized_message_ends_stream_when_handler_catches_error() -> Non
             return Hat(size=1, color="blue")
 
     app = HaberdasherASGIApplication(
-        CatchingHaberdasher(), protocols=_PROTOCOLS, read_max_bytes=8
+        CatchingHaberdasher(), websocket=True, read_max_bytes=8
     )
     scope = _scope()
     connection = _Connection(
@@ -547,7 +621,7 @@ async def test_websocket_rejects_invalid_metadata(metadata: str, message: str) -
     assert '"code": "internal"' in sent[1]
     assert message in sent[1]
     assert sent[2] == 1002
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.anyio
@@ -562,9 +636,7 @@ async def test_websocket_trims_metadata_whitespace() -> None:
             return Hat(size=size.inches, color=ctx.request_headers["x-custom"])
 
     app = HaberdasherASGIApplication(
-        EchoingHaberdasher(),
-        protocols=_PROTOCOLS,
-        websocket_allowed_headers=("x-custom",),
+        EchoingHaberdasher(), websocket=True, websocket_allowed_headers=("x-custom",)
     )
     messages = _rpc_messages()
     messages[1] = {
@@ -600,7 +672,7 @@ async def test_websocket_rejects_client_end_payload() -> None:
     assert '"code": "internal"' in sent[1]
     assert "a Client-End-Stream message has no payload" in sent[1]
     assert sent[2] == 1002
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.parametrize(
@@ -628,7 +700,7 @@ async def test_websocket_wrong_frame_type_is_protocol_error(
     assert '"code": "internal"' in sent[1]
     assert message in sent[1]
     assert sent[2] == 1002
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.parametrize("body", ["B", "B{"])
@@ -646,7 +718,7 @@ async def test_websocket_undecodable_body_is_protocol_error(body: str) -> None:
     assert '"code": "invalid_argument"' in sent[1]
     assert "unmarshal message" in sent[1]
     assert sent[2] == 1002
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.anyio
@@ -709,7 +781,7 @@ class _HeaderEchoingHaberdasher(_FixedHaberdasher):
         self, request: AsyncIterator[Size], ctx: RequestContext[Size, Hat], /
     ) -> Hat:
         size = await _last_size(request)
-        self.protocols.append(ctx.protocol)
+        self.served += 1
         values = ctx.request_headers.getall(self._header)
         return Hat(size=size.inches, color=",".join(values))
 
@@ -731,7 +803,7 @@ async def test_websocket_metadata_replaces_handshake_header() -> None:
     )
 
     assert sent == ["M[]", 'B{"size":10,"color":"from-metadata"}', "S{}", 1000]
-    assert service.protocols == [ProtocolType.WEBSOCKET]
+    assert service.served == 1
 
 
 @pytest.mark.anyio
@@ -747,7 +819,7 @@ async def test_websocket_allow_list_does_not_restrict_handshake() -> None:
     )
 
     assert sent == ["M[]", 'B{"size":10,"color":"value"}', "S{}", 1000]
-    assert service.protocols == [ProtocolType.WEBSOCKET]
+    assert service.served == 1
 
 
 @pytest.mark.parametrize(
@@ -791,7 +863,7 @@ async def test_websocket_refuses_metadata_not_on_allow_list(
     )
 
     assert sent == ["M[]", json_end_stream_error("internal", message), 1002]
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.anyio
@@ -834,10 +906,10 @@ async def test_websocket_allow_list_matching(
 
     if accepted:
         assert sent == ["M[]", 'B{"size":10,"color":"blue"}', "S{}", 1000]
-        assert service.protocols == [ProtocolType.WEBSOCKET]
+        assert service.served == 1
     else:
         assert sent[2] == 1002
-        assert service.protocols == []
+        assert service.served == 0
 
 
 @pytest.mark.parametrize(
@@ -877,15 +949,23 @@ def test_allow_list_rejects_bare_string() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("\\ud800", id="lone-surrogate"),
+        pytest.param("a\\r\\nb", id="crlf"),
+        pytest.param("a\\u0000b", id="nul"),
+        pytest.param("\\u00e9", id="non-ascii"),
+    ],
+)
 @pytest.mark.anyio
-async def test_websocket_rejects_unencodable_binary_metadata() -> None:
-    # A -bin value is not checked as a field value, since invalid base64 is
-    # only reported when it is decoded, but a lone surrogate can't be carried
-    # in a header at all.
+async def test_websocket_rejects_invalid_binary_metadata_value(value: str) -> None:
+    # A -bin value is still a header value, so it can't carry control
+    # characters or anything else a header value can't.
     messages = _rpc_messages()
     messages[1] = {
         "type": "websocket.receive",
-        "text": 'M[["x-custom-bin", "\\ud800"]]',
+        "text": f'M[["x-custom-bin", "{value}"]]',
     }
 
     service, sent = await _run(
@@ -896,7 +976,8 @@ async def test_websocket_rejects_unencodable_binary_metadata() -> None:
         "M[]",
         json_end_stream_error(
             "internal",
-            "metadata key 'x-custom-bin' has a value that is not valid Unicode",
+            "metadata key 'x-custom-bin' has a value that is not a valid "
+            "HTTP field value",
         ),
         1002,
     ]
@@ -907,10 +988,7 @@ async def test_websocket_rejects_unencodable_binary_metadata() -> None:
 async def test_websocket_accepts_invalid_base64_in_binary_metadata() -> None:
     # Invalid base64 is not a protocol error while the message is parsed.
     messages = _rpc_messages()
-    messages[1] = {
-        "type": "websocket.receive",
-        "text": 'M[["x-custom-bin", "?\u00e9"]]',
-    }
+    messages[1] = {"type": "websocket.receive", "text": 'M[["x-custom-bin", "?!="]]'}
 
     service, sent = await _run(
         _scope(),
@@ -919,8 +997,8 @@ async def test_websocket_accepts_invalid_base64_in_binary_metadata() -> None:
         allowed_headers=("x-custom-bin",),
     )
 
-    assert sent == ["M[]", 'B{"size":10,"color":"?\u00e9"}', "S{}", 1000]
-    assert service.protocols == [ProtocolType.WEBSOCKET]
+    assert sent == ["M[]", 'B{"size":10,"color":"?!="}', "S{}", 1000]
+    assert service.served == 1
 
 
 def json_end_stream_error(code: str, message: str) -> str:
@@ -979,7 +1057,7 @@ async def test_websocket_server_timeout_bounds_leading_metadata() -> None:
     # The server's timeout protects it from a client that upgrades, sends no
     # deadline, and never sends its Leading-Metadata message.
     service = _FixedHaberdasher()
-    app = HaberdasherASGIApplication(service, protocols=_PROTOCOLS, timeout=0.05)
+    app = HaberdasherASGIApplication(service, websocket=True, timeout=0.05)
     connection = _Connection([{"type": "websocket.connect"}], hang=True)
 
     with anyio.fail_after(5):
@@ -999,7 +1077,7 @@ async def test_websocket_server_timeout_bounds_leading_metadata() -> None:
         'S{"error": {"code": "deadline_exceeded", "message": "Request timed out"}}',
         1000,
     ]
-    assert service.protocols == []
+    assert service.served == 0
 
 
 @pytest.mark.anyio
@@ -1020,9 +1098,7 @@ async def test_websocket_server_timeout_starts_at_handshake() -> None:
             await anyio.sleep(0.2)
             return await super().make_flexible_hat(request, ctx)
 
-    app = HaberdasherASGIApplication(
-        SlowHaberdasher(), protocols=_PROTOCOLS, timeout=0.3
-    )
+    app = HaberdasherASGIApplication(SlowHaberdasher(), websocket=True, timeout=0.3)
     connection = SlowConnection(_rpc_messages(), hang=True)
 
     with anyio.fail_after(5):
@@ -1062,4 +1138,4 @@ async def test_websocket_rejects_deeply_nested_metadata() -> None:
         ),
         1002,
     ]
-    assert service.protocols == []
+    assert service.served == 0

@@ -474,21 +474,12 @@ def _parse_leading_metadata(
         ):
             msg = f"metadata key '{key}' is reserved"
             raise ValueError(msg)
-        if key.endswith("-bin"):
-            # Invalid base64 is reported when the application decodes the
-            # value, but a value that can't be encoded, such as a lone
-            # surrogate, can't be carried in a header at all.
-            for value in values:
-                try:
-                    value.encode()
-                except UnicodeEncodeError:
-                    msg = f"metadata key '{key}' has a value that is not valid Unicode"
-                    raise ValueError(msg) from None
-        else:
-            for value in values:
-                if _INVALID_FIELD_VALUE_RE.search(value):
-                    msg = f"metadata key '{key}' has a value that is not a valid HTTP field value"
-                    raise ValueError(msg)
+        # A -bin value is checked like any other. Whether it is valid base64
+        # is only reported when the application decodes it.
+        for value in values:
+            if _INVALID_FIELD_VALUE_RE.search(value):
+                msg = f"metadata key '{key}' has a value that is not a valid HTTP field value"
+                raise ValueError(msg)
         metadata[key] = [value.strip(" \t") for value in values]
     refused = [key for key in metadata if key not in allowed_headers]
     if refused:

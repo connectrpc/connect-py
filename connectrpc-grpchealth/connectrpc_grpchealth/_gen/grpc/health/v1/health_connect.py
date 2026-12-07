@@ -15,7 +15,6 @@ from connectrpc.client import ConnectClient, ConnectClientSync
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from connectrpc.method import IdempotencyLevel, MethodInfo, StreamType
-from connectrpc.protocol import ProtocolType
 from connectrpc.server import ConnectASGIApplication, ConnectWSGIApplication, DEFAULT_READ_MAX_BYTES
 from protobuf import DescService
 
@@ -28,7 +27,6 @@ if TYPE_CHECKING:
     from connectrpc.codec import Codec
     from connectrpc.compression import Compression
     from connectrpc.interceptor import Interceptor, InterceptorSync
-    from connectrpc.protocol import HTTPProtocolType
     from connectrpc.request import Headers, RequestContext
 
 
@@ -100,8 +98,8 @@ class HealthASGIApplication(ConnectASGIApplication[Health]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
-        protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
+        websocket: bool = False,
         websocket_allowed_origins: Iterable[str] = (),
         websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
@@ -112,8 +110,8 @@ class HealthASGIApplication(ConnectASGIApplication[Health]):
             read_max_bytes=read_max_bytes,
             compressions=compressions,
             codecs=codecs,
-            protocols=protocols,
             timeout=timeout,
+            websocket=websocket,
             websocket_allowed_origins=websocket_allowed_origins,
             websocket_allowed_headers=websocket_allowed_headers,
         )
@@ -293,7 +291,6 @@ class HealthWSGIApplication(ConnectWSGIApplication[HealthSync]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
-        protocols: Iterable[HTTPProtocolType] | None = None,
         timeout: float | None = None,
     ) -> None:
         super().__init__(
@@ -303,7 +300,6 @@ class HealthWSGIApplication(ConnectWSGIApplication[HealthSync]):
             read_max_bytes=read_max_bytes,
             compressions=compressions,
             codecs=codecs,
-            protocols=protocols,
             timeout=timeout,
         )
 
