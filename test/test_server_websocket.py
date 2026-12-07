@@ -831,7 +831,7 @@ async def test_websocket_allow_list_does_not_restrict_handshake() -> None:
             (),
             "metadata key 'x-custom' is not on the server's allow list",
         ),
-        # Proxy headers are no longer reserved, so they are refused only for
+        # Proxy headers like x-forwarded-for are not reserved, so they are refused only for
         # being missing from the allow list.
         (
             'M[["x-forwarded-for", "a"], ["forwarded", "b"], ["x-real-ip", "c"]]',

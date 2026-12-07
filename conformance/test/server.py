@@ -481,8 +481,7 @@ def _websocket_max_message_size(request: ServerCompatRequest) -> int | None:
     """Return the server's cap on a WebSocket message for the receive limit.
 
     The application's limit only applies once the server has read the whole
-    message, so is effecitvely not a limit and we configure the servers with
-    it.
+    message, so the servers are configured to enforce it instead.
     """
     if not request.message_receive_limit:
         return None
