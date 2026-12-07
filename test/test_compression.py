@@ -235,6 +235,24 @@ def test_stream_accept_compression_multiple_lines(
     assert compression.name() == "gzip"
 
 
+# Only ASGI keeps the lines apart: WSGI servers fold them into one environ value.
+@pytest.mark.anyio
+async def test_unary_accept_compression_multiple_lines() -> None:
+    transport = ASGITransport(HaberdasherASGIApplication(_BlueHaberdasher()))
+    res = await Client(transport).execute(
+        method="POST",
+        url="http://localhost/connectrpc.example.Haberdasher/MakeHat",
+        headers=[
+            ("content-type", "application/json"),
+            ("accept-encoding", "foo"),
+            ("accept-encoding", "gzip"),
+        ],
+        content=b'{"inches": 10}',
+    )
+    assert res.status == 200
+    assert res.headers.get("content-encoding") == "gzip"
+
+
 _empty_compression_requests = [
     pytest.param(
         "POST",
