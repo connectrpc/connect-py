@@ -579,7 +579,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         }
 
         # Handle compression if accepted
-        accept_encoding = headers.get("accept-encoding", "identity")
+        accept_encoding = headers.getall("accept-encoding")
         compression = negotiate_compression(accept_encoding, self._compressions)
         res_bytes = compression.compress(res_bytes)
         response_headers = prepare_response_headers(base_headers, compression.name())

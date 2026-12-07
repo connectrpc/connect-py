@@ -567,7 +567,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                         unary = _UnaryResponse(
                             codec,
                             negotiate_compression(
-                                headers.get("accept-encoding", ""), self._compressions
+                                headers.getall("accept-encoding"), self._compressions
                             ),
                         )
                         await metadata_run.start()
