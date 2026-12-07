@@ -439,7 +439,9 @@ class GRPCWebEnvelopeReader(GRPCEnvelopeReader):
             if not line:
                 continue
             key, value = line.split(b":", 1)
-            self._trailers.add(key.decode().strip(), value.decode().strip())
+            self._trailers.add(
+                key.decode("latin-1").strip(), value.decode("latin-1").strip()
+            )
         return True
 
     def get_response_trailers(

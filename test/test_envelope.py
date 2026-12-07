@@ -82,6 +82,8 @@ def test_read_valid_message_flags(reader_type, compression, message) -> None:
     [
         (ConnectEnvelopeReader, 0b10, b"{}"),
         (GRPCWebEnvelopeReader, 0b10000000, b"grpc-status: 0\r\n"),
+        # Trailer values are read as Latin-1, so any bytes are accepted.
+        (GRPCWebEnvelopeReader, 0b10000000, b"grpc-status: 0\r\nx-test: caf\xe9\r\n"),
     ],
 )
 @pytest.mark.parametrize("compressed", [False, True])

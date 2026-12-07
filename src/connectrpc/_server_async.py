@@ -498,8 +498,10 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                         raise RuntimeError(msg)
 
                     if http_method == "GET":
-                        query_string = scope.get("query_string", b"").decode("utf-8")
-                        query_params = parse_qs(query_string, keep_blank_values=True)
+                        query_string = scope.get("query_string", b"").decode("latin-1")
+                        query_params = parse_qs(
+                            query_string, keep_blank_values=True, encoding="latin-1"
+                        )
                         codec_name = query_params.get("encoding", ("",))[0]
                     else:
                         query_params = _UNSET_QUERY_PARAMS
@@ -710,7 +712,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                     Code.INVALID_ARGUMENT, f"Invalid base64 encoding: {e!s}"
                 ) from e
         else:
-            message = message.encode("utf-8")
+            message = message.encode("latin-1")
 
         # Handle compression
         compression_name = params.get("compression", [""])[0] or "identity"
@@ -1080,9 +1082,10 @@ async def _yield_single_response(response: _RES) -> AsyncIterator[_RES]:
 
 
 def _process_headers(iterable: Iterable[tuple[bytes, bytes]]) -> Headers:
+    # Latin-1 decodes any bytes, and matches the strings WSGI servers pass.
     result = Headers()
     for key, value in iterable:
-        result.add(key.decode(), value.decode())
+        result.add(key.decode("latin-1"), value.decode("latin-1"))
     return result
 
 

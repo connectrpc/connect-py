@@ -527,7 +527,9 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
     ) -> Iterable[bytes]:
         if http_method == "GET":
             query_params = parse_qs(
-                environ.get("QUERY_STRING", ""), keep_blank_values=True
+                environ.get("QUERY_STRING", ""),
+                keep_blank_values=True,
+                encoding="latin-1",
             )
             codec_name = query_params.get("encoding", ("",))[0]
         else:
@@ -672,7 +674,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
                         Code.INVALID_ARGUMENT, f"Invalid base64 encoding: {e!s}"
                     ) from e
             else:
-                message = message.encode("utf-8")
+                message = message.encode("latin-1")
 
             # Handle compression if specified
             compression_name = params.get("compression", [""])[0] or "identity"
