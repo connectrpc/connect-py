@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .service_pb import ConformancePayload, Error, Header, RawHTTPRequest, RawWebSocketRequest
 
 
-_ClientCompatRequestFields: TypeAlias = Literal["test_name", "http_version", "protocol", "codec", "compression", "host", "port", "server_tls_cert", "client_tls_creds", "message_receive_limit", "service", "method", "stream_type", "use_get_http_method", "request_headers", "request_messages", "timeout_ms", "request_delay_ms", "cancel", "raw_request", "raw_websocket_request"]
+_ClientCompatRequestFields: TypeAlias = Literal["test_name", "http_version", "protocol", "codec", "compression", "host", "port", "server_tls_cert", "client_tls_creds", "message_receive_limit", "service", "method", "stream_type", "use_get_http_method", "use_websocket", "request_headers", "request_messages", "timeout_ms", "request_delay_ms", "cancel", "raw_request", "raw_websocket_request"]
 
 class ClientCompatRequest(Message[_ClientCompatRequestFields]):
     """
@@ -145,6 +145,15 @@ class ClientCompatRequest(Message[_ClientCompatRequestFields]):
             ```proto
             bool use_get_http_method = 14;
             ```
+        use_websocket:
+            If protocol indicates Connect and stream type indicates client
+            stream or bidi stream, this instructs the client to use WebSocket
+            streaming when making the request. Request headers are then sent in
+            the client's M message, not in the HTTP headers of the handshake.
+
+            ```proto
+            bool use_websocket = 22;
+            ```
         request_headers:
             Any request headers that should be sent as part of the request.
             These include only custom header metadata. Headers that are
@@ -208,7 +217,7 @@ class ClientCompatRequest(Message[_ClientCompatRequestFields]):
             or respond with an error if the client receives a request where
             it is set.
 
-            It is the PROTOCOL_CONNECT_WEBSOCKET counterpart of raw_request. When
+            It is the counterpart of raw_request when use_websocket is set. When
             present, it defines the handshake and the WebSocket messages that will be
             sent instead of the ones the client would otherwise produce. The above
             group of fields must still be provided and valid so that the reference
@@ -219,7 +228,7 @@ class ClientCompatRequest(Message[_ClientCompatRequestFields]):
             ```
     """
 
-    __slots__ = ("test_name", "http_version", "protocol", "codec", "compression", "host", "port", "server_tls_cert", "client_tls_creds", "message_receive_limit", "service", "method", "stream_type", "use_get_http_method", "request_headers", "request_messages", "timeout_ms", "request_delay_ms", "cancel", "raw_request", "raw_websocket_request")
+    __slots__ = ("test_name", "http_version", "protocol", "codec", "compression", "host", "port", "server_tls_cert", "client_tls_creds", "message_receive_limit", "service", "method", "stream_type", "use_get_http_method", "use_websocket", "request_headers", "request_messages", "timeout_ms", "request_delay_ms", "cancel", "raw_request", "raw_websocket_request")
 
     if TYPE_CHECKING:
 
@@ -240,6 +249,7 @@ class ClientCompatRequest(Message[_ClientCompatRequestFields]):
             method: str | None = None,
             stream_type: StreamType | None = None,
             use_get_http_method: bool = False,
+            use_websocket: bool = False,
             request_headers: list[Header] | None = None,
             request_messages: list[Any] | None = None,
             timeout_ms: int | None = None,
@@ -264,6 +274,7 @@ class ClientCompatRequest(Message[_ClientCompatRequestFields]):
         method: str
         stream_type: StreamType
         use_get_http_method: bool
+        use_websocket: bool
         request_headers: list[Header]
         request_messages: list[Any]
         timeout_ms: int
@@ -424,7 +435,7 @@ class ClientResponseResult(Message[_ClientResponseResultFields]):
             ```
         websocket_close_code:
             The following field is only set by the reference client, and only for
-            the PROTOCOL_CONNECT_WEBSOCKET protocol. It is the status code in the
+            requests that set use_websocket. It is the status code in the
             server's WebSocket Close frame. A connection that ended without a Close
             frame is reported as 1006, as RFC 6455 section 7.1.5 prescribes.
             If you are implementing a client-under-test, you should ignore this field
@@ -567,7 +578,7 @@ class WireDetails(Message[_WireDetailsFields]):
 
 
 _DESC = file_desc(
-    b'\n-connectrpc/conformance/v1/client_compat.proto\x12\x19connectrpc.conformance.v1\x1a&connectrpc/conformance/v1/config.proto\x1a\'connectrpc/conformance/v1/service.proto\x1a\x19google/protobuf/any.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto"\x8b\x0b\n\x13ClientCompatRequest\x12\x1b\n\ttest_name\x18\x01 \x01(\tR\x08testName\x12I\n\x0chttp_version\x18\x02 \x01(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x0bhttpVersion\x12?\n\x08protocol\x18\x03 \x01(\x0e2#.connectrpc.conformance.v1.ProtocolR\x08protocol\x126\n\x05codec\x18\x04 \x01(\x0e2 .connectrpc.conformance.v1.CodecR\x05codec\x12H\n\x0bcompression\x18\x05 \x01(\x0e2&.connectrpc.conformance.v1.CompressionR\x0bcompression\x12\x12\n\x04host\x18\x06 \x01(\tR\x04host\x12\x12\n\x04port\x18\x07 \x01(\rR\x04port\x12&\n\x0fserver_tls_cert\x18\x08 \x01(\x0cR\rserverTlsCert\x12M\n\x10client_tls_creds\x18\t \x01(\x0b2#.connectrpc.conformance.v1.TLSCredsR\x0eclientTlsCreds\x122\n\x15message_receive_limit\x18\n \x01(\rR\x13messageReceiveLimit\x12\x1d\n\x07service\x18\x0b \x01(\tH\x00R\x07service\x88\x01\x01\x12\x1b\n\x06method\x18\x0c \x01(\tH\x01R\x06method\x88\x01\x01\x12F\n\x0bstream_type\x18\r \x01(\x0e2%.connectrpc.conformance.v1.StreamTypeR\nstreamType\x12-\n\x13use_get_http_method\x18\x0e \x01(\x08R\x10useGetHttpMethod\x12J\n\x0frequest_headers\x18\x0f \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0erequestHeaders\x12?\n\x10request_messages\x18\x10 \x03(\x0b2\x14.google.protobuf.AnyR\x0frequestMessages\x12"\n\ntimeout_ms\x18\x11 \x01(\rH\x02R\ttimeoutMs\x88\x01\x01\x12(\n\x10request_delay_ms\x18\x12 \x01(\rR\x0erequestDelayMs\x12M\n\x06cancel\x18\x13 \x01(\x0b25.connectrpc.conformance.v1.ClientCompatRequest.CancelR\x06cancel\x12J\n\x0braw_request\x18\x14 \x01(\x0b2).connectrpc.conformance.v1.RawHTTPRequestR\nrawRequest\x12b\n\x15raw_websocket_request\x18\x15 \x01(\x0b2..connectrpc.conformance.v1.RawWebSocketRequestR\x13rawWebsocketRequest\x1a\xc2\x01\n\x06Cancel\x12D\n\x11before_close_send\x18\x01 \x01(\x0b2\x16.google.protobuf.EmptyH\x00R\x0fbeforeCloseSend\x12/\n\x13after_close_send_ms\x18\x02 \x01(\rH\x00R\x10afterCloseSendMs\x120\n\x13after_num_responses\x18\x03 \x01(\rH\x00R\x11afterNumResponsesB\x0f\n\rcancel_timingB\n\n\x08_serviceB\t\n\x07_methodB\r\n\x0b_timeout_ms"\xd2\x01\n\x14ClientCompatResponse\x12\x1b\n\ttest_name\x18\x01 \x01(\tR\x08testName\x12M\n\x08response\x18\x02 \x01(\x0b2/.connectrpc.conformance.v1.ClientResponseResultH\x00R\x08response\x12D\n\x05error\x18\x03 \x01(\x0b2,.connectrpc.conformance.v1.ClientErrorResultH\x00R\x05errorB\x08\n\x06result"\x97\x04\n\x14ClientResponseResult\x12L\n\x10response_headers\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0fresponseHeaders\x12I\n\x08payloads\x18\x02 \x03(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x08payloads\x126\n\x05error\x18\x03 \x01(\x0b2 .connectrpc.conformance.v1.ErrorR\x05error\x12N\n\x11response_trailers\x18\x04 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x10responseTrailers\x12.\n\x13num_unsent_requests\x18\x05 \x01(\x05R\x11numUnsentRequests\x12-\n\x10http_status_code\x18\x06 \x01(\x05H\x00R\x0ehttpStatusCode\x88\x01\x01\x12\x1a\n\x08feedback\x18\x07 \x03(\tR\x08feedback\x125\n\x14websocket_close_code\x18\x08 \x01(\x05H\x01R\x12websocketCloseCode\x88\x01\x01B\x13\n\x11_http_status_codeB\x17\n\x15_websocket_close_code"-\n\x11ClientErrorResult\x12\x18\n\x07message\x18\x01 \x01(\tR\x07message"\xae\x02\n\x0bWireDetails\x12,\n\x12actual_status_code\x18\x01 \x01(\x05R\x10actualStatusCode\x12C\n\x11connect_error_raw\x18\x02 \x01(\x0b2\x17.google.protobuf.StructR\x0fconnectErrorRaw\x12S\n\x14actual_http_trailers\x18\x03 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x12actualHttpTrailers\x12;\n\x17actual_grpcweb_trailers\x18\x04 \x01(\tH\x00R\x15actualGrpcwebTrailers\x88\x01\x01B\x1a\n\x18_actual_grpcweb_trailersb\x06proto3',
+    b'\n-connectrpc/conformance/v1/client_compat.proto\x12\x19connectrpc.conformance.v1\x1a&connectrpc/conformance/v1/config.proto\x1a\'connectrpc/conformance/v1/service.proto\x1a\x19google/protobuf/any.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto"\xb0\x0b\n\x13ClientCompatRequest\x12\x1b\n\ttest_name\x18\x01 \x01(\tR\x08testName\x12I\n\x0chttp_version\x18\x02 \x01(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x0bhttpVersion\x12?\n\x08protocol\x18\x03 \x01(\x0e2#.connectrpc.conformance.v1.ProtocolR\x08protocol\x126\n\x05codec\x18\x04 \x01(\x0e2 .connectrpc.conformance.v1.CodecR\x05codec\x12H\n\x0bcompression\x18\x05 \x01(\x0e2&.connectrpc.conformance.v1.CompressionR\x0bcompression\x12\x12\n\x04host\x18\x06 \x01(\tR\x04host\x12\x12\n\x04port\x18\x07 \x01(\rR\x04port\x12&\n\x0fserver_tls_cert\x18\x08 \x01(\x0cR\rserverTlsCert\x12M\n\x10client_tls_creds\x18\t \x01(\x0b2#.connectrpc.conformance.v1.TLSCredsR\x0eclientTlsCreds\x122\n\x15message_receive_limit\x18\n \x01(\rR\x13messageReceiveLimit\x12\x1d\n\x07service\x18\x0b \x01(\tH\x00R\x07service\x88\x01\x01\x12\x1b\n\x06method\x18\x0c \x01(\tH\x01R\x06method\x88\x01\x01\x12F\n\x0bstream_type\x18\r \x01(\x0e2%.connectrpc.conformance.v1.StreamTypeR\nstreamType\x12-\n\x13use_get_http_method\x18\x0e \x01(\x08R\x10useGetHttpMethod\x12#\n\ruse_websocket\x18\x16 \x01(\x08R\x0cuseWebsocket\x12J\n\x0frequest_headers\x18\x0f \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0erequestHeaders\x12?\n\x10request_messages\x18\x10 \x03(\x0b2\x14.google.protobuf.AnyR\x0frequestMessages\x12"\n\ntimeout_ms\x18\x11 \x01(\rH\x02R\ttimeoutMs\x88\x01\x01\x12(\n\x10request_delay_ms\x18\x12 \x01(\rR\x0erequestDelayMs\x12M\n\x06cancel\x18\x13 \x01(\x0b25.connectrpc.conformance.v1.ClientCompatRequest.CancelR\x06cancel\x12J\n\x0braw_request\x18\x14 \x01(\x0b2).connectrpc.conformance.v1.RawHTTPRequestR\nrawRequest\x12b\n\x15raw_websocket_request\x18\x15 \x01(\x0b2..connectrpc.conformance.v1.RawWebSocketRequestR\x13rawWebsocketRequest\x1a\xc2\x01\n\x06Cancel\x12D\n\x11before_close_send\x18\x01 \x01(\x0b2\x16.google.protobuf.EmptyH\x00R\x0fbeforeCloseSend\x12/\n\x13after_close_send_ms\x18\x02 \x01(\rH\x00R\x10afterCloseSendMs\x120\n\x13after_num_responses\x18\x03 \x01(\rH\x00R\x11afterNumResponsesB\x0f\n\rcancel_timingB\n\n\x08_serviceB\t\n\x07_methodB\r\n\x0b_timeout_ms"\xd2\x01\n\x14ClientCompatResponse\x12\x1b\n\ttest_name\x18\x01 \x01(\tR\x08testName\x12M\n\x08response\x18\x02 \x01(\x0b2/.connectrpc.conformance.v1.ClientResponseResultH\x00R\x08response\x12D\n\x05error\x18\x03 \x01(\x0b2,.connectrpc.conformance.v1.ClientErrorResultH\x00R\x05errorB\x08\n\x06result"\x97\x04\n\x14ClientResponseResult\x12L\n\x10response_headers\x18\x01 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x0fresponseHeaders\x12I\n\x08payloads\x18\x02 \x03(\x0b2-.connectrpc.conformance.v1.ConformancePayloadR\x08payloads\x126\n\x05error\x18\x03 \x01(\x0b2 .connectrpc.conformance.v1.ErrorR\x05error\x12N\n\x11response_trailers\x18\x04 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x10responseTrailers\x12.\n\x13num_unsent_requests\x18\x05 \x01(\x05R\x11numUnsentRequests\x12-\n\x10http_status_code\x18\x06 \x01(\x05H\x00R\x0ehttpStatusCode\x88\x01\x01\x12\x1a\n\x08feedback\x18\x07 \x03(\tR\x08feedback\x125\n\x14websocket_close_code\x18\x08 \x01(\x05H\x01R\x12websocketCloseCode\x88\x01\x01B\x13\n\x11_http_status_codeB\x17\n\x15_websocket_close_code"-\n\x11ClientErrorResult\x12\x18\n\x07message\x18\x01 \x01(\tR\x07message"\xae\x02\n\x0bWireDetails\x12,\n\x12actual_status_code\x18\x01 \x01(\x05R\x10actualStatusCode\x12C\n\x11connect_error_raw\x18\x02 \x01(\x0b2\x17.google.protobuf.StructR\x0fconnectErrorRaw\x12S\n\x14actual_http_trailers\x18\x03 \x03(\x0b2!.connectrpc.conformance.v1.HeaderR\x12actualHttpTrailers\x12;\n\x17actual_grpcweb_trailers\x18\x04 \x01(\tH\x00R\x15actualGrpcwebTrailers\x88\x01\x01B\x1a\n\x18_actual_grpcweb_trailersb\x06proto3',
     [
         config_pb.desc(),
         service_pb.desc(),

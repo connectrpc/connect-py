@@ -3,7 +3,7 @@ inputs:
   # TODO: Switch back to the BSR module once a release includes the
   # Connect-over-WebSocket protos.
   - git_repo: https://github.com/connectrpc/conformance.git
-    ref: f67cffae6f6d4a6109542792759cdefbcb9d5c58
+    ref: fc5f9ebd0397d6a9ac77b5c98a41064eff4fc467
     subdir: proto
 clean: true
 plugins:

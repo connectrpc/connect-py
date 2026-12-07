@@ -45,20 +45,7 @@ _known_flaky = [
 ]
 
 # WSGI servers cannot handle WebSocket upgrades.
-_skipped_websocket = [
-    "--skip",
-    "**/Protocol:PROTOCOL_CONNECT_WEBSOCKET/**",
-    "--skip",
-    "WebSocket Server Framing/**",
-    "--skip",
-    "WebSocket Server Handshake/**",
-    "--skip",
-    "WebSocket Server Metadata/**",
-    "--skip",
-    "WebSocket Server Message Size/**",
-    "--skip",
-    "WebSocket Server Proto Framing/**",
-]
+_skipped_websocket = ["--skip", "**/WebSocket:true/**"]
 
 
 def run_conformance(
@@ -147,16 +134,6 @@ def test_server_async(server: str, cov: Coverage) -> None:
         case "uvicorn":
             # uvicorn doesn't support HTTP/2 or 3
             opts = ["--skip", "**/HTTPVersion:2/**", "--skip", "**/HTTPVersion:3/**"]
-        case "pyvoy" | "pyvoy-trio":
-            # pyvoy negotiates permessage-deflate with no_context_takeover in
-            # both directions, as the specification requires, but the reference
-            # client offers the extension in a header its WebSocket library
-            # doesn't know about, so the library rejects any extension in the
-            # response. uvicorn passes because its compression is disabled.
-            opts = [
-                "--known-failing",
-                "WebSocket Server Handshake/**/compression/context-takeover-offered",
-            ]
     run_conformance(
         [
             "go",

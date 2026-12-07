@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .config_pb import HTTPVersion, Protocol, TLSCreds
 
 
-_ServerCompatRequestFields: TypeAlias = Literal["protocol", "http_version", "use_tls", "client_tls_cert", "message_receive_limit", "server_creds", "websocket_allowed_headers"]
+_ServerCompatRequestFields: TypeAlias = Literal["protocol", "http_version", "use_tls", "client_tls_cert", "message_receive_limit", "server_creds", "use_websocket", "websocket_allowed_headers"]
 
 class ServerCompatRequest(Message[_ServerCompatRequestFields]):
     """
@@ -116,19 +116,30 @@ class ServerCompatRequest(Message[_ServerCompatRequestFields]):
             ```proto
             optional connectrpc.conformance.v1.TLSCreds server_creds = 7;
             ```
-        websocket_allowed_headers:
-            The lower-case header names on the server's allow list for a client's
-            Leading-Metadata message. The server must configure its allow list
-            with exactly these names.
+        use_websocket:
+            If true, the server must accept WebSocket streaming for the Connect
+            protocol, with the allow list in websocket_allowed_headers. If false,
+            the server must not accept WebSocket streaming.
 
-            This will always be empty unless protocol is PROTOCOL_CONNECT_WEBSOCKET.
+            This will always be false unless protocol is PROTOCOL_CONNECT and
+            http_version is HTTP_VERSION_1.
+
+            ```proto
+            bool use_websocket = 9;
+            ```
+        websocket_allowed_headers:
+            The server must configure its allow list for a client's
+            Leading-Metadata message with exactly these lower-case header names.
+            The list may be empty.
+
+            This will always be empty if use_websocket is false.
 
             ```proto
             repeated string websocket_allowed_headers = 8;
             ```
     """
 
-    __slots__ = ("protocol", "http_version", "use_tls", "client_tls_cert", "message_receive_limit", "server_creds", "websocket_allowed_headers")
+    __slots__ = ("protocol", "http_version", "use_tls", "client_tls_cert", "message_receive_limit", "server_creds", "use_websocket", "websocket_allowed_headers")
 
     if TYPE_CHECKING:
 
@@ -141,6 +152,7 @@ class ServerCompatRequest(Message[_ServerCompatRequestFields]):
             client_tls_cert: bytes = b"",
             message_receive_limit: int = 0,
             server_creds: TLSCreds | None = None,
+            use_websocket: bool = False,
             websocket_allowed_headers: list[str] | None = None,
         ) -> None:
             pass
@@ -151,6 +163,7 @@ class ServerCompatRequest(Message[_ServerCompatRequestFields]):
         client_tls_cert: bytes
         message_receive_limit: int
         server_creds: TLSCreds | None
+        use_websocket: bool
         websocket_allowed_headers: list[str]
 
 _ServerCompatResponseFields: TypeAlias = Literal["host", "port", "pem_cert"]
@@ -207,7 +220,7 @@ class ServerCompatResponse(Message[_ServerCompatResponseFields]):
 
 
 _DESC = file_desc(
-    b'\n-connectrpc/conformance/v1/server_compat.proto\x12\x19connectrpc.conformance.v1\x1a&connectrpc/conformance/v1/config.proto"\x9a\x03\n\x13ServerCompatRequest\x12?\n\x08protocol\x18\x01 \x01(\x0e2#.connectrpc.conformance.v1.ProtocolR\x08protocol\x12I\n\x0chttp_version\x18\x02 \x01(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x0bhttpVersion\x12\x17\n\x07use_tls\x18\x04 \x01(\x08R\x06useTls\x12&\n\x0fclient_tls_cert\x18\x05 \x01(\x0cR\rclientTlsCert\x122\n\x15message_receive_limit\x18\x06 \x01(\rR\x13messageReceiveLimit\x12F\n\x0cserver_creds\x18\x07 \x01(\x0b2#.connectrpc.conformance.v1.TLSCredsR\x0bserverCreds\x12:\n\x19websocket_allowed_headers\x18\x08 \x03(\tR\x17websocketAllowedHeaders"Y\n\x14ServerCompatResponse\x12\x12\n\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n\x04port\x18\x02 \x01(\rR\x04port\x12\x19\n\x08pem_cert\x18\x03 \x01(\x0cR\x07pemCertb\x06proto3',
+    b'\n-connectrpc/conformance/v1/server_compat.proto\x12\x19connectrpc.conformance.v1\x1a&connectrpc/conformance/v1/config.proto"\xbf\x03\n\x13ServerCompatRequest\x12?\n\x08protocol\x18\x01 \x01(\x0e2#.connectrpc.conformance.v1.ProtocolR\x08protocol\x12I\n\x0chttp_version\x18\x02 \x01(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x0bhttpVersion\x12\x17\n\x07use_tls\x18\x04 \x01(\x08R\x06useTls\x12&\n\x0fclient_tls_cert\x18\x05 \x01(\x0cR\rclientTlsCert\x122\n\x15message_receive_limit\x18\x06 \x01(\rR\x13messageReceiveLimit\x12F\n\x0cserver_creds\x18\x07 \x01(\x0b2#.connectrpc.conformance.v1.TLSCredsR\x0bserverCreds\x12#\n\ruse_websocket\x18\t \x01(\x08R\x0cuseWebsocket\x12:\n\x19websocket_allowed_headers\x18\x08 \x03(\tR\x17websocketAllowedHeaders"Y\n\x14ServerCompatResponse\x12\x12\n\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n\x04port\x18\x02 \x01(\rR\x04port\x12\x19\n\x08pem_cert\x18\x03 \x01(\x0cR\x07pemCertb\x06proto3',
     [
         config_pb.desc(),
     ],
