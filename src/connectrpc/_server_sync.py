@@ -48,6 +48,7 @@ from ._server_shared import (
     EndpointServerStreamSync,
     EndpointUnarySync,
     check_deadline,
+    get_message_bytes,
     method_info,
     method_url,
     resolve_protocols,
@@ -674,7 +675,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
                         Code.INVALID_ARGUMENT, f"Invalid base64 encoding: {e!s}"
                     ) from e
             else:
-                message = message.encode("latin-1")
+                message = get_message_bytes(message)
 
             # Handle compression if specified
             compression_name = params.get("compression", [""])[0] or "identity"

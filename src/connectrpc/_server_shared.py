@@ -238,3 +238,21 @@ def _stream_type(method: DescMethod) -> StreamType:
             return StreamType.SERVER_STREAM
         case "bidi_streaming":
             return StreamType.BIDI_STREAM
+
+
+def get_message_bytes(message: str) -> bytes:
+    """Return the bytes of a GET request's message sent without base64.
+
+    The query string is decoded as Latin-1, so encoding back to Latin-1 restores
+    the bytes the client sent. The protocol only permits UTF-8 there; binary
+    messages must use base64.
+    """
+    data = message.encode("latin-1")
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ConnectError(
+            Code.INVALID_ARGUMENT,
+            "message is not valid UTF-8; binary messages require base64=1",
+        ) from e
+    return data

@@ -1240,8 +1240,9 @@ async def test_server_cancelled(unary: bool, on_end_fails: bool) -> None:
 
 
 # The server reads header values and query strings as Latin-1, as WSGI servers
-# do (PEP 3333), so any bytes decode the same in both apps, and a GET message
-# reaches the codec as the exact bytes the client percent-encoded or sent raw.
+# do (PEP 3333), so any bytes decode the same in both apps. A GET message
+# without base64 reaches the codec as the exact bytes the client percent-encoded
+# or sent raw, and is rejected unless those bytes are UTF-8.
 @pytest.mark.parametrize(
     ("header", "query", "request_message"),
     [
@@ -1258,14 +1259,14 @@ async def test_server_cancelled(unary: bool, on_end_fails: bool) -> None:
             'encoding=json&message={"description":"caf\xe9"}'.encode(),
             Size(description="caf\xe9"),
         ),
-        # Binary data without base64 is only discouraged by the protocol.
-        (b"plain", b"encoding=proto&message=%08%FF%01", Size(inches=255)),
+        (b"plain", b"encoding=proto&message=%08%FF%01", None),
+        (b"plain", b"encoding=proto&message=\x08\xff\x01", None),
         (b"plain", b"encoding=json&message=%7B%7D&x=\xe9", Size()),
     ],
 )
 @pytest.mark.anyio
 async def test_request_bytes(
-    header: bytes, query: bytes | None, request_message: Size
+    header: bytes, query: bytes | None, request_message: Size | None
 ) -> None:
     seen: list[tuple[str | None, Size]] = []
 
@@ -1306,7 +1307,7 @@ async def test_request_bytes(
         "extensions": None,
     }
     await HaberdasherASGIApplication(RecordingHaberdasher())(scope, receive, send)
-    assert sent[0]["status"] == 200
+    assert sent[0]["status"] == (200 if request_message else 400)
 
     environ: dict[str, Any] = {}
     setup_testing_defaults(environ)
@@ -1325,6 +1326,9 @@ async def test_request_bytes(
             environ, cast("Any", lambda status, _headers: statuses.append(status))
         )
     )
-    assert statuses == ["200 OK"]
+    assert statuses == ["200 OK" if request_message else "400 Bad Request"]
 
-    assert seen == [(header.decode("latin-1"), request_message)] * 2
+    if request_message:
+        assert seen == [(header.decode("latin-1"), request_message)] * 2
+    else:
+        assert seen == []
