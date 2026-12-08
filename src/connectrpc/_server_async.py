@@ -367,16 +367,19 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
             websocket_allowed_origins: Origins permitted to open cross-origin
                 WebSocket streams, as in CORS: each is compared exactly
                 with the handshake's Origin header, such as
-                "https://app.example.com", and "*" allows any origin. A handshake
+                "https://app.example.com". "*" allows any origin. A handshake
                 from the same host as the Host header, or without an Origin header,
                 is always permitted. Unlike typical CORS, "*" does not prevent the
                 browser from sending cookies or other credentials. It should only
                 be used if using explicit credentials in metadata such as a bearer token.
             websocket_allowed_headers: Header names a WebSocket streaming client
-                may send in its Leading-Metadata message, the first WebSocket
-                message, matched case-insensitively. A listed name's values replace a
-                handshake header of the same name. Reserved names, such as Cookie or any
-                Connect- name, are never accepted.
+                may send with the RPC, matched case-insensitively. A web page cannot
+                set headers on the HTTP request that opens a WebSocket, so clients
+                send the RPC's headers in the first WebSocket message instead. Only
+                the names listed here are accepted from that message, and any other
+                fails the RPC. If unset, clients cannot send headers with the RPC.
+                Headers on the HTTP request itself, such as cookies set by the
+                browser, are always accepted.
 
         """
         super().__init__()
