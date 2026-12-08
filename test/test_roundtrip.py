@@ -1239,15 +1239,14 @@ async def test_server_cancelled(unary: bool, on_end_fails: bool) -> None:
         assert json.loads(end[5:]) == {"error": error}
 
 
-# The server reads header values and query strings as Latin-1, as WSGI servers
-# do (PEP 3333), so any bytes decode the same in both apps. A GET message
-# without base64 reaches the codec as the exact bytes the client percent-encoded
-# or sent raw, and is rejected unless those bytes are UTF-8.
+# Header values and query strings must be UTF-8, whether sent raw or
+# percent-encoded. Both apps reject other bytes with a 400 before the handler
+# runs; a WSGI server passes them as Latin-1 strings (PEP 3333).
 @pytest.mark.parametrize(
     ("header", "query", "request_message"),
     [
         (b"plain", None, Size(inches=10)),
-        (b"caf\xe9", None, Size(inches=10)),
+        (b"caf\xe9", None, None),
         (b"caf\xc3\xa9", None, Size(inches=10)),
         (
             b"plain",
@@ -1261,7 +1260,8 @@ async def test_server_cancelled(unary: bool, on_end_fails: bool) -> None:
         ),
         (b"plain", b"encoding=proto&message=%08%FF%01", None),
         (b"plain", b"encoding=proto&message=\x08\xff\x01", None),
-        (b"plain", b"encoding=json&message=%7B%7D&x=\xe9", Size()),
+        (b"plain", b"encoding=json&message=%7B%7D&x=\xe9", None),
+        (b"plain", b"encoding=json&message=%7B%7D&x=%E9", None),
     ],
 )
 @pytest.mark.anyio
@@ -1329,6 +1329,6 @@ async def test_request_bytes(
     assert statuses == ["200 OK" if request_message else "400 Bad Request"]
 
     if request_message:
-        assert seen == [(header.decode("latin-1"), request_message)] * 2
+        assert seen == [(header.decode(), request_message)] * 2
     else:
         assert seen == []

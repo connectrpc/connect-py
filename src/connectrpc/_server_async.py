@@ -9,7 +9,6 @@ from abc import ABC
 from dataclasses import dataclass, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, cast, overload
-from urllib.parse import parse_qs
 
 from typing_extensions import deprecated
 
@@ -45,9 +44,10 @@ from ._server_shared import (
     EndpointServerStream,
     EndpointUnary,
     check_deadline,
-    get_message_bytes,
+    decode_header,
     method_info,
     method_url,
+    parse_query,
     resolve_protocols,
     unserved_protocol_error,
 )
@@ -499,10 +499,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                         raise RuntimeError(msg)
 
                     if http_method == "GET":
-                        query_string = scope.get("query_string", b"").decode("latin-1")
-                        query_params = parse_qs(
-                            query_string, keep_blank_values=True, encoding="latin-1"
-                        )
+                        query_params = parse_query(scope.get("query_string", b""))
                         codec_name = query_params.get("encoding", ("",))[0]
                     else:
                         query_params = _UNSET_QUERY_PARAMS
@@ -713,7 +710,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                     Code.INVALID_ARGUMENT, f"Invalid base64 encoding: {e!s}"
                 ) from e
         else:
-            message = get_message_bytes(message)
+            message = message.encode("utf-8")
 
         # Handle compression
         compression_name = params.get("compression", [""])[0] or "identity"
@@ -1083,10 +1080,9 @@ async def _yield_single_response(response: _RES) -> AsyncIterator[_RES]:
 
 
 def _process_headers(iterable: Iterable[tuple[bytes, bytes]]) -> Headers:
-    # Latin-1 decodes any bytes, and matches the strings WSGI servers pass.
     result = Headers()
     for key, value in iterable:
-        result.add(key.decode("latin-1"), value.decode("latin-1"))
+        result.add(decode_header(key), decode_header(value))
     return result
 
 
