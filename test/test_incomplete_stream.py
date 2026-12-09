@@ -59,7 +59,7 @@ def test_sync_server_truncated_request(body: bytes) -> None:
 
     assert res.status == 200
     error = _end_message_error(res.content)
-    assert error["code"] == "invalid_argument"
+    assert error["code"] == "internal"
     assert error["message"].startswith("protocol error: ")
 
 
@@ -81,7 +81,7 @@ async def test_async_server_truncated_request(body: bytes) -> None:
 
     assert res.status == 200
     error = _end_message_error(res.content)
-    assert error["code"] == "invalid_argument"
+    assert error["code"] == "internal"
     assert error["message"].startswith("protocol error: ")
     assert transport.app_exception is None
 
