@@ -390,8 +390,10 @@ async def test_connect_error(
     assert client_trace_context.trace_id == server_trace_context.trace_id
     assert server_parent_context.span_id == client_trace_context.span_id
 
+    # FAILED_PRECONDITION is the client's fault, not the server's.
+    assert [s.status.status_code for s in spans] == [StatusCode.UNSET, StatusCode.ERROR]
     for span in spans:
-        assert span.status.status_code == StatusCode.ERROR
+        assert [e.name for e in span.events] == ["exception"]
         attrs = span.attributes
         assert attrs is not None
         assert attrs["rpc.system.name"] == "connectrpc"

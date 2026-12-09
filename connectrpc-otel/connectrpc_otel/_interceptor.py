@@ -13,6 +13,8 @@ from opentelemetry.propagators.textmap import Setter, TextMapPropagator, default
 from opentelemetry.trace import (
     Span,
     SpanKind,
+    Status,
+    StatusCode,
     TracerProvider,
     get_current_span,
     get_tracer_provider,
@@ -48,6 +50,19 @@ RES = TypeVar("RES")
 Token: TypeAlias = tuple[
     Span, "contextvars.Token[Context] | None", float, dict[str, AttributeValue]
 ]
+
+# Codes that mark server spans as errors, from
+# https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/rpc/connect-rpc.md#server
+_SERVER_ERROR_CODES = frozenset(
+    (
+        Code.UNKNOWN,
+        Code.DEADLINE_EXCEEDED,
+        Code.UNIMPLEMENTED,
+        Code.INTERNAL,
+        Code.UNAVAILABLE,
+        Code.DATA_LOSS,
+    )
+)
 
 # Workaround bad typing
 _DEFAULT_TEXTMAP_SETTER = cast("Setter[MutableMapping[str, str]]", default_setter)
@@ -157,9 +172,12 @@ class OpenTelemetryInterceptor:
         metric_attrs.update(status_attrs)
         self._call_duration.record(end_time - start_time, metric_attrs)
         if error:
-            span.__exit__(type(error), error, error.__traceback__)
-        else:
-            span.end()
+            span.record_exception(error)
+            if self._client or _error_code(error) in _SERVER_ERROR_CODES:
+                span.set_status(
+                    Status(StatusCode.ERROR, f"{type(error).__name__}: {error}")
+                )
+        span.end()
         if context_token is not None:
             detach(context_token)
 
@@ -195,14 +213,21 @@ class OpenTelemetryInterceptor:
 def _status_attributes(error: Exception | None) -> dict[str, AttributeValue]:
     """Return the status attributes of an RPC, which succeeded if error is None.
 
-    Codes are upper case, such as DEADLINE_EXCEEDED, matching otelconnect-go. An
-    exception other than [ConnectError][connectrpc.errors.ConnectError] is sent
-    to clients as UNKNOWN, so it is recorded that way.
+    Codes are upper case, such as DEADLINE_EXCEEDED, matching otelconnect-go.
     """
     if error is None:
         return {RPC_STATUS_CODE: "OK"}
-    code = error.code if isinstance(error, ConnectError) else Code.UNKNOWN
-    return {RPC_STATUS_CODE: code.name, ERROR_TYPE: code.name}
+    code = _error_code(error).name
+    return {RPC_STATUS_CODE: code, ERROR_TYPE: code}
+
+
+def _error_code(error: Exception) -> Code:
+    """Return the code of an RPC that ended with error.
+
+    An exception other than [ConnectError][connectrpc.errors.ConnectError] is
+    sent to clients as UNKNOWN, so it is recorded that way.
+    """
+    return error.code if isinstance(error, ConnectError) else Code.UNKNOWN
 
 
 def _split_address(address: str) -> tuple[str, int | None]:
