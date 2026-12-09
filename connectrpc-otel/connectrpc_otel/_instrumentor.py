@@ -34,8 +34,12 @@ class ConnectInstrumentor(BaseInstrumentor):
     keyword arguments, which are passed to each interceptor.
     """
 
-    # The classes whose __init__ is wrapped, or None when not instrumented.
-    _wrapped: list[type] | None = None
+    # wrapt can't unregister post-import hooks, so the hooks are registered once and
+    # record the module, patching it only while instrumented.
+    _enabled = False
+    _hooks_registered = False
+    _client_module: ModuleType | None = None
+    _server_module: ModuleType | None = None
 
     def instrumentation_dependencies(self) -> Collection[str]:
         return _instruments
@@ -48,32 +52,46 @@ class ConnectInstrumentor(BaseInstrumentor):
             "TracerProvider | None", kwargs.get("tracer_provider")
         )
 
-        self._wrapped = []
-        register_post_import_hook(self._patch_client, "connectrpc.client")
-        register_post_import_hook(self._patch_server, "connectrpc.server")
+        self._enabled = True
+        if not self._hooks_registered:
+            self._hooks_registered = True
+            register_post_import_hook(self._on_client_import, "connectrpc.client")
+            register_post_import_hook(self._on_server_import, "connectrpc.server")
+            return
+
+        if self._client_module is not None:
+            self._patch_client(self._client_module)
+        if self._server_module is not None:
+            self._patch_server(self._server_module)
 
     def _uninstrument(self, **_kwargs: object) -> None:
-        for cls in self._wrapped or ():
-            unwrap(cls, "__init__")
-        self._wrapped = None
+        self._enabled = False
+        if self._client_module is not None:
+            unwrap(self._client_module.ConnectClient, "__init__")
+            unwrap(self._client_module.ConnectClientSync, "__init__")
+        if self._server_module is not None:
+            unwrap(self._server_module.ConnectASGIApplication, "__init__")
+            unwrap(self._server_module.ConnectWSGIApplication, "__init__")
+
+    def _on_client_import(self, module: ModuleType) -> None:
+        self._client_module = module
+        if self._enabled:
+            self._patch_client(module)
+
+    def _on_server_import(self, module: ModuleType) -> None:
+        self._server_module = module
+        if self._enabled:
+            self._patch_server(module)
 
     def _patch_client(self, module: ModuleType) -> None:
-        self._wrap(module.ConnectClient, client=True)
-        self._wrap(module.ConnectClientSync, client=True)
+        wrapper = partial(self._init_wrapper, client=True)
+        wrap_function_wrapper(module.ConnectClient, "__init__", wrapper)
+        wrap_function_wrapper(module.ConnectClientSync, "__init__", wrapper)
 
     def _patch_server(self, module: ModuleType) -> None:
-        self._wrap(module.ConnectASGIApplication, client=False)
-        self._wrap(module.ConnectWSGIApplication, client=False)
-
-    def _wrap(self, cls: type, *, client: bool) -> None:
-        # Post-import hooks can't be unregistered, so the hooks of every earlier
-        # instrument() call run when connectrpc is imported.
-        if self._wrapped is None or cls in self._wrapped:
-            return
-        wrap_function_wrapper(
-            cls, "__init__", partial(self._init_wrapper, client=client)
-        )
-        self._wrapped.append(cls)
+        wrapper = partial(self._init_wrapper, client=False)
+        wrap_function_wrapper(module.ConnectASGIApplication, "__init__", wrapper)
+        wrap_function_wrapper(module.ConnectWSGIApplication, "__init__", wrapper)
 
     def _init_wrapper(
         self,

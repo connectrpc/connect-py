@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import importlib
+import subprocess
 import sys
+import textwrap
 from typing import TYPE_CHECKING, Literal
 
 import anyio
 import pytest
-import wrapt
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from example.gen.connectrpc.eliza.v1.eliza_connect import (
@@ -18,8 +18,6 @@ from example.gen.connectrpc.eliza.v1.eliza_connect import (
     ElizaServiceWSGIApplication,
 )
 from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest, SayResponse
-from opentelemetry.instrumentation.auto_instrumentation._load import _load_instrumentors
-from opentelemetry.instrumentation.distro import DefaultDistro
 from opentelemetry.trace import SpanKind
 from pyqwest import Client, SyncClient
 from pyqwest.testing import ASGITransport, WSGITransport
@@ -27,8 +25,6 @@ from pyqwest.testing import ASGITransport, WSGITransport
 from connectrpc_otel import ConnectInstrumentor, OpenTelemetryInterceptor
 
 if TYPE_CHECKING:
-    from importlib.metadata import EntryPoint
-
     from connectrpc.request import RequestContext
     from opentelemetry.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -170,67 +166,125 @@ async def test_noop_if_manually_instrumented(
     instrumentor.uninstrument()
 
 
-def test_entrypoint_auto_instruments(
-    tracer_provider: TracerProvider, span_exporter: InMemorySpanExporter
-) -> None:
-    # Distros customize instrument() arguments by overriding load_instrumentor.
-    class TestDistro(DefaultDistro):
-        def load_instrumentor(self, entry_point: EntryPoint, **kwargs: object) -> None:
-            super().load_instrumentor(
-                entry_point, tracer_provider=tracer_provider, **kwargs
+# Make sure complete auto instrumentation doesn't conflict with other tests by running
+# in a subprocess. Notably, there isn't any feature to uninstrument when using it.
+def test_entrypoint_auto_instruments() -> None:
+    script = textwrap.dedent("""
+        from __future__ import annotations
+
+        from importlib.metadata import entry_points
+
+        from example.gen.connectrpc.eliza.v1.eliza_connect import (
+            ElizaServiceClientSync,
+            ElizaServiceSync,
+            ElizaServiceWSGIApplication,
+        )
+        from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest, SayResponse
+        from opentelemetry import trace
+        from opentelemetry.instrumentation.auto_instrumentation._load import _load_instrumentors
+        from opentelemetry.instrumentation.distro import DefaultDistro
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+        from pyqwest import SyncClient
+        from pyqwest.testing import WSGITransport
+
+
+        class ElizaServiceTestSync(ElizaServiceSync):
+            def say(self, request: SayRequest, ctx: object) -> SayResponse:
+                return SayResponse(sentence="Hello")
+
+
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        trace.set_tracer_provider(provider)
+
+        distro = DefaultDistro()
+        _load_instrumentors(distro)
+
+        app = ElizaServiceWSGIApplication(ElizaServiceTestSync())
+        client = ElizaServiceClientSync(
+            "http://localhost",
+            http_client=SyncClient(transport=WSGITransport(app)),
+        )
+        client.say(SayRequest(sentence="Hi"))
+
+        spans = exporter.get_finished_spans()
+        assert len(spans) == 2
+        assert all(s.instrumentation_scope.name == "connectrpc-otel" for s in spans)
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", script], check=False, capture_output=True, text=True
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+# Needs a fresh interpreter so connectrpc is first imported after the
+# instrument/uninstrument cycle.
+def test_instrument_cycle_before_import() -> None:
+    script = textwrap.dedent("""
+        import sys
+
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+
+        from connectrpc_otel import ConnectInstrumentor
+
+        assert "connectrpc.client" not in sys.modules
+        assert "connectrpc.server" not in sys.modules
+
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+
+        instrumentor = ConnectInstrumentor()
+        instrumentor.instrument(tracer_provider=provider)
+        instrumentor.uninstrument()
+        instrumentor.instrument(tracer_provider=provider)
+
+        from example.gen.connectrpc.eliza.v1.eliza_connect import (
+            ElizaServiceClientSync,
+            ElizaServiceSync,
+            ElizaServiceWSGIApplication,
+        )
+        from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest, SayResponse
+        from pyqwest import SyncClient
+        from pyqwest.testing import WSGITransport
+
+
+        class ElizaServiceTestSync(ElizaServiceSync):
+            def say(self, request: SayRequest, ctx: object) -> SayResponse:
+                return SayResponse(sentence="Hello")
+
+
+        def send_request() -> None:
+            app = ElizaServiceWSGIApplication(ElizaServiceTestSync())
+            client = ElizaServiceClientSync(
+                "http://localhost",
+                http_client=SyncClient(transport=WSGITransport(app)),
             )
-
-    try:
-        _load_instrumentors(TestDistro())
-        app = ElizaServiceWSGIApplication(ElizaServiceTestSync())
-        client = ElizaServiceClientSync(
-            "http://localhost", http_client=SyncClient(transport=WSGITransport(app))
-        )
-        client.say(SayRequest(sentence="Hi"))
-    finally:
-        ConnectInstrumentor().uninstrument()
-
-    scopes = [s.instrumentation_scope for s in span_exporter.get_finished_spans()]
-    assert [s and s.name for s in scopes] == ["connectrpc-otel"] * 2
+            client.say(SayRequest(sentence="Hi"))
 
 
-def test_instrument_cycle_before_import(
-    monkeypatch: pytest.MonkeyPatch,
-    tracer_provider: TracerProvider,
-    span_exporter: InMemorySpanExporter,
-) -> None:
-    def send_request() -> None:
-        app = ElizaServiceWSGIApplication(ElizaServiceTestSync())
-        client = ElizaServiceClientSync(
-            "http://localhost", http_client=SyncClient(transport=WSGITransport(app))
-        )
-        client.say(SayRequest(sentence="Hi"))
-
-    # With the modules out of sys.modules and wrapt's record of their earlier
-    # hooks, wrapt stores the post-import hooks until notify_module_loaded runs
-    # them, as an import would.
-    client_module = sys.modules["connectrpc.client"]
-    server_module = sys.modules["connectrpc.server"]
-    # wrapt's stubs leave out wrapt.importer.
-    post_import_hooks = importlib.import_module("wrapt.importer")._post_import_hooks
-    for name in ("connectrpc.client", "connectrpc.server"):
-        monkeypatch.delitem(sys.modules, name)
-        monkeypatch.delitem(post_import_hooks, name, raising=False)
-
-    instrumentor = ConnectInstrumentor()
-    try:
-        instrumentor.instrument(tracer_provider=tracer_provider)
-        instrumentor.uninstrument()
-        instrumentor.instrument(tracer_provider=tracer_provider)
-        monkeypatch.setitem(sys.modules, "connectrpc.client", client_module)
-        wrapt.notify_module_loaded(client_module)
         send_request()
-        assert [s.kind for s in span_exporter.get_finished_spans()] == [SpanKind.CLIENT]
-    finally:
-        instrumentor.uninstrument()
+        kinds = sorted(s.kind.name for s in exporter.get_finished_spans())
+        assert kinds == ["CLIENT", "SERVER"], kinds
 
-    span_exporter.clear()
-    monkeypatch.setitem(sys.modules, "connectrpc.server", server_module)
-    wrapt.notify_module_loaded(server_module)
-    send_request()
-    assert span_exporter.get_finished_spans() == ()
+        instrumentor.uninstrument()
+        exporter.clear()
+        send_request()
+        spans = exporter.get_finished_spans()
+        assert spans == (), [s.kind for s in spans]
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", script], check=False, capture_output=True, text=True
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
