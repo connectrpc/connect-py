@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import sys
 from typing import TYPE_CHECKING, Literal
 
@@ -205,12 +206,16 @@ def test_instrument_cycle_before_import(
         )
         client.say(SayRequest(sentence="Hi"))
 
-    # With the modules out of sys.modules, wrapt stores the post-import hooks
-    # until notify_module_loaded runs them, as an import would.
+    # With the modules out of sys.modules and wrapt's record of their earlier
+    # hooks, wrapt stores the post-import hooks until notify_module_loaded runs
+    # them, as an import would.
     client_module = sys.modules["connectrpc.client"]
     server_module = sys.modules["connectrpc.server"]
-    monkeypatch.delitem(sys.modules, "connectrpc.client")
-    monkeypatch.delitem(sys.modules, "connectrpc.server")
+    # wrapt's stubs leave out wrapt.importer.
+    post_import_hooks = importlib.import_module("wrapt.importer")._post_import_hooks
+    for name in ("connectrpc.client", "connectrpc.server"):
+        monkeypatch.delitem(sys.modules, name)
+        monkeypatch.delitem(post_import_hooks, name, raising=False)
 
     instrumentor = ConnectInstrumentor()
     try:
