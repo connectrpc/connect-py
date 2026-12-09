@@ -6,7 +6,9 @@ import json
 import random
 import struct
 import sys
-from typing import TYPE_CHECKING, Any
+from io import BytesIO
+from typing import TYPE_CHECKING, Any, cast
+from wsgiref.util import setup_testing_defaults
 
 import anyio
 import anyio.lowlevel
@@ -1235,3 +1237,98 @@ async def test_server_cancelled(unary: bool, on_end_fails: bool) -> None:
         end = sent[-1]["body"]
         assert end[0] & 0b10, "last body is the end-of-stream message"
         assert json.loads(end[5:]) == {"error": error}
+
+
+# Header values and query strings must be UTF-8, whether sent raw or
+# percent-encoded. Both apps reject other bytes with a 400 before the handler
+# runs; a WSGI server passes them as Latin-1 strings (PEP 3333).
+@pytest.mark.parametrize(
+    ("header", "query", "request_message"),
+    [
+        (b"plain", None, Size(inches=10)),
+        (b"caf\xe9", None, None),
+        (b"caf\xc3\xa9", None, Size(inches=10)),
+        (
+            b"plain",
+            b"encoding=json&message=%7B%22description%22%3A%22caf%C3%A9%22%7D",
+            Size(description="caf\xe9"),
+        ),
+        (
+            b"plain",
+            'encoding=json&message={"description":"caf\xe9"}'.encode(),
+            Size(description="caf\xe9"),
+        ),
+        (b"plain", b"encoding=proto&message=%08%FF%01", None),
+        (b"plain", b"encoding=proto&message=\x08\xff\x01", None),
+        (b"plain", b"encoding=json&message=%7B%7D&x=\xe9", None),
+        (b"plain", b"encoding=json&message=%7B%7D&x=%E9", None),
+    ],
+)
+@pytest.mark.anyio
+async def test_request_bytes(
+    header: bytes, query: bytes | None, request_message: Size | None
+) -> None:
+    seen: list[tuple[str | None, Size]] = []
+
+    class RecordingHaberdasher(Haberdasher):
+        async def make_hat(self, request, ctx):
+            seen.append((ctx.request_headers.get("x-test"), request))
+            return Hat()
+
+    class RecordingHaberdasherSync(HaberdasherSync):
+        def make_hat(self, request, ctx):
+            seen.append((ctx.request_headers.get("x-test"), request))
+            return Hat()
+
+    path = "/connectrpc.example.Haberdasher/MakeHat"
+    http_method = "GET" if query is not None else "POST"
+    body = b"" if query is not None else b'{"inches": 10}'
+    sent: list[Any] = []
+
+    async def receive() -> HTTPRequestEvent:
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message) -> None:
+        sent.append(message)
+
+    scope: HTTPScope = {
+        "type": "http",
+        "asgi": {"spec_version": "2.0", "version": "3.0"},
+        "http_version": "1.1",
+        "method": http_method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": query or b"",
+        "root_path": "",
+        "headers": [(b"content-type", b"application/json"), (b"x-test", header)],
+        "client": None,
+        "server": None,
+        "extensions": None,
+    }
+    await HaberdasherASGIApplication(RecordingHaberdasher())(scope, receive, send)
+    assert sent[0]["status"] == (200 if request_message else 400)
+
+    environ: dict[str, Any] = {}
+    setup_testing_defaults(environ)
+    environ.update(
+        REQUEST_METHOD=http_method,
+        PATH_INFO=path,
+        QUERY_STRING=(query or b"").decode("latin-1"),
+        CONTENT_TYPE="application/json",
+        CONTENT_LENGTH=str(len(body)),
+        HTTP_X_TEST=header.decode("latin-1"),
+    )
+    environ["wsgi.input"] = BytesIO(body)
+    statuses: list[str] = []
+    b"".join(
+        HaberdasherWSGIApplication(RecordingHaberdasherSync())(
+            environ, cast("Any", lambda status, _headers: statuses.append(status))
+        )
+    )
+    assert statuses == ["200 OK" if request_message else "400 Bad Request"]
+
+    if request_message:
+        assert seen == [(header.decode(), request_message)] * 2
+    else:
+        assert seen == []

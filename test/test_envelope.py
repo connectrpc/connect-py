@@ -78,19 +78,36 @@ def test_read_valid_message_flags(reader_type, compression, message) -> None:
 
 
 @pytest.mark.parametrize(
-    ("reader_type", "flags", "payload"),
+    ("reader_type", "flags", "payload", "code"),
     [
-        (ConnectEnvelopeReader, 0b10, b"{}"),
-        (GRPCWebEnvelopeReader, 0b10000000, b"grpc-status: 0\r\n"),
+        (ConnectEnvelopeReader, 0b10, b"{}", None),
+        (GRPCWebEnvelopeReader, 0b10000000, b"grpc-status: 0\r\n", None),
+        (
+            GRPCWebEnvelopeReader,
+            0b10000000,
+            b"grpc-status: 0\r\nx-test: caf\xc3\xa9\r\n",
+            None,
+        ),
+        (
+            GRPCWebEnvelopeReader,
+            0b10000000,
+            b"grpc-status: 0\r\nx-test: caf\xe9\r\n",
+            Code.INTERNAL,
+        ),
     ],
 )
 @pytest.mark.parametrize("compressed", [False, True])
-def test_read_valid_end_flags(reader_type, flags, payload, compressed) -> None:
+def test_read_end_message(reader_type, flags, payload, code, compressed) -> None:
     compression = GzipCompression() if compressed else IdentityCompression()
     reader = reader_type(Hat, ProtoBinaryCodec(), compression, None)
     payload = compression.compress(payload)
     envelope = (
         bytes([flags | int(compressed)]) + len(payload).to_bytes(4, "big") + payload
     )
-    with reader:
-        assert list(reader.feed(envelope)) == []
+    if code is None:
+        with reader:
+            assert list(reader.feed(envelope)) == []
+        return
+    with pytest.raises(ConnectError) as excinfo:
+        list(reader.feed(envelope))
+    assert excinfo.value.code == code

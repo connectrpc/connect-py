@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from urllib.parse import parse_qs
 
 from protobuf.wkt.google.protobuf.descriptor_pb import MethodOptions
 
@@ -238,3 +239,35 @@ def _stream_type(method: DescMethod) -> StreamType:
             return StreamType.SERVER_STREAM
         case "bidi_streaming":
             return StreamType.BIDI_STREAM
+
+
+def decode_header(value: bytes) -> str:
+    """Decode a request header name or value as UTF-8.
+
+    Raises:
+        HTTPError: The bytes are not valid UTF-8.
+
+    """
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise HTTPError(HTTPStatus.BAD_REQUEST, []) from e
+
+
+def parse_query(query: bytes) -> dict[str, list[str]]:
+    """Parse a GET request's query string, whose bytes must be UTF-8.
+
+    The protocol only permits UTF-8 in a message sent without base64.
+
+    Raises:
+        ConnectError: The query string, or a percent-encoded value in it, is not
+            valid UTF-8.
+
+    """
+    try:
+        return parse_qs(query.decode("utf-8"), keep_blank_values=True, errors="strict")
+    except UnicodeDecodeError as e:
+        raise ConnectError(
+            Code.INVALID_ARGUMENT,
+            "query string is not valid UTF-8; binary messages require base64=1",
+        ) from e
