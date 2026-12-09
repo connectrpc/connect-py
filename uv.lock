@@ -494,6 +494,7 @@ source = { editable = "connectrpc-otel" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-instrumentation" },
+    { name = "wrapt" },
 ]
 
 [package.dev-dependencies]
@@ -526,6 +527,7 @@ test = [
 requires-dist = [
     { name = "opentelemetry-api", specifier = ">=1.39.1" },
     { name = "opentelemetry-instrumentation", specifier = ">=0.60b1" },
+    { name = "wrapt", specifier = ">=1.14.1" },
 ]
 
 [package.metadata.requires-dev]
