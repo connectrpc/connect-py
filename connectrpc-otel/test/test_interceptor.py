@@ -7,6 +7,8 @@ import anyio
 import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
+from connectrpc.method import IdempotencyLevel, MethodInfo, StreamType
+from connectrpc.request import Headers, RequestContext
 from example.gen.connectrpc.eliza.v1.eliza_connect import (
     ElizaService,
     ElizaServiceASGIApplication,
@@ -15,14 +17,19 @@ from example.gen.connectrpc.eliza.v1.eliza_connect import (
     ElizaServiceSync,
     ElizaServiceWSGIApplication,
 )
-from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest, SayResponse
+from example.gen.connectrpc.eliza.v1.eliza_pb import (
+    IntroduceRequest,
+    IntroduceResponse,
+    SayRequest,
+    SayResponse,
+)
 from opentelemetry.instrumentation.asgi import (
     OpenTelemetryMiddleware as ASGIOpenTelemetryMiddleware,
 )
 from opentelemetry.instrumentation.wsgi import (
     OpenTelemetryMiddleware as WSGIOpenTelemetryMiddleware,
 )
-from opentelemetry.trace import SpanKind, StatusCode
+from opentelemetry.trace import SpanKind, StatusCode, get_current_span
 from pyqwest import Client, SyncClient
 from pyqwest.testing import ASGITransport, WSGITransport
 
@@ -30,8 +37,9 @@ from connectrpc_otel import OpenTelemetryInterceptor
 from connectrpc_otel._interceptor import _split_address
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Iterator
+
     from asgiref.typing import ASGIApplication
-    from connectrpc.request import RequestContext
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import Histogram, InMemoryMetricReader, Metric
     from opentelemetry.sdk.trace import TracerProvider
@@ -53,6 +61,12 @@ class ElizaServiceTest(ElizaService):
             raise ValueError(msg)
         return SayResponse(sentence="Hello")
 
+    async def introduce(
+        self, request: IntroduceRequest, _ctx: RequestContext
+    ) -> AsyncIterator[IntroduceResponse]:
+        for _ in range(2):
+            yield IntroduceResponse(sentence=f"Hello {request.name}")
+
 
 class ElizaServiceTestSync(ElizaServiceSync):
     def __init__(self, traceparents: list[str | None]) -> None:
@@ -66,6 +80,12 @@ class ElizaServiceTestSync(ElizaServiceSync):
             msg = "unknown error"
             raise ValueError(msg)
         return SayResponse(sentence="Hello")
+
+    def introduce(
+        self, request: IntroduceRequest, _ctx: RequestContext
+    ) -> Iterator[IntroduceResponse]:
+        for _ in range(2):
+            yield IntroduceResponse(sentence=f"Hello {request.name}")
 
 
 @pytest.fixture
@@ -272,6 +292,73 @@ async def test_basic(
         "server.address": "localhost",
         "server.port": 80,
     }
+
+
+@pytest.mark.anyio
+async def test_server_stream(
+    client: ElizaServiceClient | ElizaServiceClientSync,
+    span_exporter: InMemorySpanExporter,
+) -> None:
+    def is_current() -> bool:
+        return get_current_span().get_span_context().is_valid
+
+    request = IntroduceRequest(name="Bob")
+    if isinstance(client, ElizaServiceClient):
+        current = [is_current() async for _ in client.introduce(request)]
+    else:
+        current = await anyio.to_thread.run_sync(
+            lambda: [is_current() for _ in client.introduce(request)]
+        )
+
+    # The client span isn't current while the caller handles messages.
+    assert current == [False, False]
+    spans = span_exporter.get_finished_spans()
+    assert [s.kind for s in spans] == [SpanKind.SERVER, SpanKind.CLIENT]
+    server_parent_context = spans[0].parent
+    assert server_parent_context is not None
+    assert server_parent_context.span_id == spans[1].context.span_id
+
+
+@pytest.mark.parametrize(
+    ("client", "stream_type", "current"),
+    [
+        (True, StreamType.UNARY, True),
+        (True, StreamType.CLIENT_STREAM, True),
+        (True, StreamType.SERVER_STREAM, False),
+        (True, StreamType.BIDI_STREAM, False),
+        (False, StreamType.UNARY, True),
+        (False, StreamType.CLIENT_STREAM, True),
+        (False, StreamType.SERVER_STREAM, True),
+        (False, StreamType.BIDI_STREAM, True),
+    ],
+)
+def test_current_span(
+    tracer_provider: TracerProvider,
+    client: bool,
+    stream_type: StreamType,
+    current: bool,
+) -> None:
+    interceptor = OpenTelemetryInterceptor(
+        tracer_provider=tracer_provider, client=client
+    )
+    method = MethodInfo(
+        name="Say",
+        service_name="connectrpc.eliza.v1.ElizaService",
+        input=SayRequest,
+        output=SayResponse,
+        idempotency_level=IdempotencyLevel.UNKNOWN,
+        stream_type=stream_type,
+    )
+    ctx = RequestContext(method=method, http_method="POST", request_headers=Headers())
+
+    token = interceptor.on_start_sync(ctx)
+    try:
+        assert (get_current_span() is token[0]) == current
+        # Clients carry the span in the request headers either way.
+        assert ("traceparent" in ctx.request_headers) == client
+    finally:
+        interceptor.on_end_sync(token, ctx, None)
+    assert not get_current_span().get_span_context().is_valid
 
 
 @pytest.mark.anyio
