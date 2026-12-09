@@ -983,13 +983,20 @@ def _apply_interceptors(
             return replace(endpoint, function=func)
 
 
+_DRAIN_MAX_BYTES = 256 * 1024
+
+
 def _drain_request_body(environ: WSGIEnvironment, request_body: _RequestBody) -> None:
     if environ.get("SERVER_PROTOCOL", "").startswith("HTTP/1"):
-        # In HTTP/1, the request body should be drained before returning. Generally it's
-        # best for the application server to handle this, but gunicorn is a famous
-        # server that doesn't do so, so we go ahead and do it ourselves.
-        for _ in _read_body(request_body):
-            pass
+        # An HTTP/1 server that closes the connection with request bytes still
+        # unread resets it, which can lose the response. Draining a small body
+        # avoids that; a large or endless one is left unread rather than read to
+        # its end before responding.
+        drained = 0
+        for chunk in _read_body(request_body):
+            drained += len(chunk)
+            if drained > _DRAIN_MAX_BYTES:
+                return
 
 
 def _maybe_log_exception(environ: WSGIEnvironment, exc: Exception) -> None:

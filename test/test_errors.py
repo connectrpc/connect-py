@@ -1613,3 +1613,54 @@ async def test_malformed_request(transport, http_method, method, headers, body) 
         error = json.loads(res.content)
     assert error["code"] == "invalid_argument"
     assert transport.app_exception is None
+
+
+class _CountingInput:
+    def __init__(self, size: int) -> None:
+        self._remaining = size
+        self.read_bytes = 0
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            size = self._remaining
+        chunk = b"\0" * min(size, self._remaining)
+        self._remaining -= len(chunk)
+        self.read_bytes += len(chunk)
+        return chunk
+
+
+@pytest.mark.parametrize(
+    ("body_size", "fully_drained"),
+    [
+        pytest.param(1024, True, id="small body"),
+        pytest.param(10 * 1024 * 1024, False, id="large body"),
+    ],
+)
+def test_wsgi_error_drain_bounded(body_size: int, fully_drained: bool) -> None:
+    """An HTTP/1 error drains a small unread request body but not a large one."""
+
+    class FailingHaberdasherSync(HaberdasherSync):
+        def make_flexible_hat(self, _request, _ctx):
+            raise ConnectError(Code.NOT_FOUND, "no hat")
+
+    wsgi_input = _CountingInput(body_size)
+    environ = {
+        "REQUEST_METHOD": "POST",
+        "PATH_INFO": "/connectrpc.example.Haberdasher/MakeFlexibleHat",
+        "QUERY_STRING": "",
+        "CONTENT_TYPE": "application/connect+proto",
+        "SERVER_PROTOCOL": "HTTP/1.1",
+        "SERVER_NAME": "localhost",
+        "SERVER_PORT": "80",
+        "wsgi.url_scheme": "http",
+        "wsgi.input": wsgi_input,
+    }
+    app = HaberdasherWSGIApplication(FailingHaberdasherSync())
+
+    def start_response(_status, _headers, _exc_info=None):
+        return lambda _data: None
+
+    body = b"".join(app(environ, start_response))
+
+    assert json.loads(body[5:])["error"]["code"] == "not_found"
+    assert (wsgi_input.read_bytes == body_size) is fully_drained
