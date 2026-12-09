@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import subprocess
 import sys
-import textwrap
 from typing import TYPE_CHECKING, Literal
 
 import anyio
@@ -19,6 +17,8 @@ from example.gen.connectrpc.eliza.v1.eliza_connect import (
     ElizaServiceWSGIApplication,
 )
 from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest, SayResponse
+from opentelemetry.instrumentation.auto_instrumentation._load import _load_instrumentors
+from opentelemetry.instrumentation.distro import DefaultDistro
 from opentelemetry.trace import SpanKind
 from pyqwest import Client, SyncClient
 from pyqwest.testing import ASGITransport, WSGITransport
@@ -26,6 +26,8 @@ from pyqwest.testing import ASGITransport, WSGITransport
 from connectrpc_otel import ConnectInstrumentor, OpenTelemetryInterceptor
 
 if TYPE_CHECKING:
+    from importlib.metadata import EntryPoint
+
     from connectrpc.request import RequestContext
     from opentelemetry.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -167,61 +169,28 @@ async def test_noop_if_manually_instrumented(
     instrumentor.uninstrument()
 
 
-# Make sure complete auto instrumentation doesn't conflict with other tests by running
-# in a subprocess. Notably, there isn't any feature to uninstrument when using it.
-def test_entrypoint_auto_instruments() -> None:
-    script = textwrap.dedent("""
-        from __future__ import annotations
+def test_entrypoint_auto_instruments(
+    tracer_provider: TracerProvider, span_exporter: InMemorySpanExporter
+) -> None:
+    # Distros customize instrument() arguments by overriding load_instrumentor.
+    class TestDistro(DefaultDistro):
+        def load_instrumentor(self, entry_point: EntryPoint, **kwargs: object) -> None:
+            super().load_instrumentor(
+                entry_point, tracer_provider=tracer_provider, **kwargs
+            )
 
-        from importlib.metadata import entry_points
-
-        from example.gen.connectrpc.eliza.v1.eliza_connect import (
-            ElizaServiceClientSync,
-            ElizaServiceSync,
-            ElizaServiceWSGIApplication,
-        )
-        from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest, SayResponse
-        from opentelemetry import trace
-        from opentelemetry.instrumentation.auto_instrumentation._load import _load_instrumentors
-        from opentelemetry.instrumentation.distro import DefaultDistro
-        from opentelemetry.sdk.trace import TracerProvider
-        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
-            InMemorySpanExporter,
-        )
-        from pyqwest import SyncClient
-        from pyqwest.testing import WSGITransport
-
-
-        class ElizaServiceTestSync(ElizaServiceSync):
-            def say(self, request: SayRequest, ctx: object) -> SayResponse:
-                return SayResponse(sentence="Hello")
-
-
-        exporter = InMemorySpanExporter()
-        provider = TracerProvider()
-        provider.add_span_processor(SimpleSpanProcessor(exporter))
-        trace.set_tracer_provider(provider)
-
-        distro = DefaultDistro()
-        _load_instrumentors(distro)
-
+    try:
+        _load_instrumentors(TestDistro())
         app = ElizaServiceWSGIApplication(ElizaServiceTestSync())
         client = ElizaServiceClientSync(
-            "http://localhost",
-            http_client=SyncClient(transport=WSGITransport(app)),
+            "http://localhost", http_client=SyncClient(transport=WSGITransport(app))
         )
         client.say(SayRequest(sentence="Hi"))
+    finally:
+        ConnectInstrumentor().uninstrument()
 
-        spans = exporter.get_finished_spans()
-        assert len(spans) == 2
-        assert all(s.instrumentation_scope.name == "connectrpc-otel" for s in spans)
-    """)
-    result = subprocess.run(
-        [sys.executable, "-c", script], check=False, capture_output=True, text=True
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
+    scopes = [s.instrumentation_scope for s in span_exporter.get_finished_spans()]
+    assert [s and s.name for s in scopes] == ["connectrpc-otel"] * 2
 
 
 def test_instrument_cycle_before_import(
