@@ -40,6 +40,8 @@ htmlcov/
 .tox/
 .coverage
 .coverage.*
+# Also matches conformance/.cache/, where the conformance tests store the
+# downloaded conformance runner.
 .cache
 nosetests.xml
 coverage.xml

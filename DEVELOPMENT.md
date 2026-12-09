@@ -68,7 +68,7 @@ uv run poe test
 
 ### Conformance Tests
 
-The project uses the official Connect conformance test suite. Go must be installed to run them.
+The project uses the official Connect conformance test suite. The tests download the pinned conformance runner release on first use.
 
 ```bash
 uv run poe test-conformance

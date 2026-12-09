@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from _util import VERSION_CONFORMANCE, coverage_env, maybe_patch_args_with_debug
+from _util import conformance_runner, coverage_env, maybe_patch_args_with_debug
 
 if TYPE_CHECKING:
     from coverage import Coverage
@@ -89,9 +89,7 @@ def test_server_sync(server: str, cov: Coverage) -> None:
 
     run_conformance(
         [
-            "go",
-            "run",
-            f"connectrpc.com/conformance/cmd/connectconformance@{VERSION_CONFORMANCE}",
+            conformance_runner(),
             "--conf",
             _config_path,
             "--mode",
@@ -133,9 +131,7 @@ def test_server_async(server: str, cov: Coverage) -> None:
             opts = ["--skip", "**/HTTPVersion:2/**", "--skip", "**/HTTPVersion:3/**"]
     run_conformance(
         [
-            "go",
-            "run",
-            f"connectrpc.com/conformance/cmd/connectconformance@{VERSION_CONFORMANCE}",
+            conformance_runner(),
             "-v",
             "--conf",
             _config_path,
