@@ -25,7 +25,7 @@ from ._protocol import ConnectWireError
 from ._protocol_connect import ConnectClientProtocol, ConnectEnvelopeWriter
 from ._protocol_grpc import GRPCClientProtocol, GRPCWebClientProtocol
 from ._response_metadata import handle_response_headers
-from ._shared import decode_message, message_too_large_error
+from ._shared import decode_message, read_capped_async
 from .code import Code
 from .errors import ConnectError
 from .protocol import ProtocolType
@@ -337,7 +337,7 @@ class ConnectClient:
                     resp.headers, self._response_compressions, stream=False
                 )
 
-                body = await _read_body(resp.content, self._read_max_bytes)
+                body = await read_capped_async(resp.content, self._read_max_bytes)
                 if resp.status == 200:
                     return decode_message(self._codec, body, ctx.method.output)
                 raise ConnectWireError.from_body(resp.status, body).to_exception()
@@ -427,7 +427,9 @@ class ConnectClient:
                     reader.handle_response_complete(resp)
                 else:
                     async with loop.timeout_at(deadline):
-                        body = await _read_body(resp.content, self._read_max_bytes)
+                        body = await read_capped_async(
+                            resp.content, self._read_max_bytes
+                        )
                     raise ConnectWireError.from_body(resp.status, body).to_exception()
         except TimeoutError as e:
             raise ConnectError(Code.DEADLINE_EXCEEDED, "Request timed out") from e
@@ -445,18 +447,6 @@ class ConnectClient:
                     reader.handle_response_complete(resp, rst_err)
                 raise rst_err from e
             raise _client_shared.map_error(e) from e
-
-
-async def _read_body(
-    content: AsyncIterator[bytes | bytearray | memoryview], read_max_bytes: int | None
-) -> bytearray:
-    """Read a whole response body, failing as soon as it passes read_max_bytes."""
-    body = bytearray()
-    async for chunk in content:
-        body.extend(chunk)
-        if read_max_bytes is not None and len(body) > read_max_bytes:
-            raise message_too_large_error(read_max_bytes)
-    return body
 
 
 def _request_content(
