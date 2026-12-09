@@ -407,6 +407,12 @@ class ConnectClientSync:
                         except ConnectError as e:
                             stream_error = e
                             raise
+                        except Exception:
+                            # The server's result is complete, so failing to read
+                            # past it, such as on a reset connection, doesn't
+                            # change the outcome.
+                            if not reader.ended:
+                                raise
                         # For sync, we rely on the HTTP client to handle timeout, but
                         # currently the one we use for gRPC does not propagate RST_STREAM
                         # correctly which is used for server timeouts. We go ahead and check
