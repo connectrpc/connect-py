@@ -81,7 +81,7 @@ class Config(Message[_ConfigFields]):
         include_cases: list[ConfigCase]
         exclude_cases: list[ConfigCase]
 
-_FeaturesFields: TypeAlias = Literal["versions", "protocols", "codecs", "compressions", "stream_types", "supports_h2c", "supports_tls", "supports_tls_client_certs", "supports_trailers", "supports_half_duplex_bidi_over_http1", "supports_connect_get", "supports_message_receive_limit"]
+_FeaturesFields: TypeAlias = Literal["versions", "protocols", "codecs", "compressions", "stream_types", "supports_h2c", "supports_tls", "supports_tls_client_certs", "supports_trailers", "supports_half_duplex_bidi_over_http1", "supports_connect_get", "supports_message_receive_limit", "supports_websocket"]
 
 class Features(Message[_FeaturesFields]):
     """
@@ -186,9 +186,17 @@ class Features(Message[_FeaturesFields]):
             ```proto
             optional bool supports_message_receive_limit = 12;
             ```
+        supports_websocket:
+            Whether WebSocket streaming is supported for the Connect protocol.
+            If absent, false is assumed. This should not be set unless the
+            Connect protocol and HTTP/1.1 are supported.
+
+            ```proto
+            optional bool supports_websocket = 13;
+            ```
     """
 
-    __slots__ = ("versions", "protocols", "codecs", "compressions", "stream_types", "supports_h2c", "supports_tls", "supports_tls_client_certs", "supports_trailers", "supports_half_duplex_bidi_over_http1", "supports_connect_get", "supports_message_receive_limit")
+    __slots__ = ("versions", "protocols", "codecs", "compressions", "stream_types", "supports_h2c", "supports_tls", "supports_tls_client_certs", "supports_trailers", "supports_half_duplex_bidi_over_http1", "supports_connect_get", "supports_message_receive_limit", "supports_websocket")
 
     if TYPE_CHECKING:
 
@@ -207,6 +215,7 @@ class Features(Message[_FeaturesFields]):
             supports_half_duplex_bidi_over_http1: bool | None = None,
             supports_connect_get: bool | None = None,
             supports_message_receive_limit: bool | None = None,
+            supports_websocket: bool | None = None,
         ) -> None:
             pass
 
@@ -222,8 +231,9 @@ class Features(Message[_FeaturesFields]):
         supports_half_duplex_bidi_over_http1: bool
         supports_connect_get: bool
         supports_message_receive_limit: bool
+        supports_websocket: bool
 
-_ConfigCaseFields: TypeAlias = Literal["version", "protocol", "codec", "compression", "stream_type", "use_tls", "use_tls_client_certs", "use_message_receive_limit"]
+_ConfigCaseFields: TypeAlias = Literal["version", "protocol", "codec", "compression", "stream_type", "use_tls", "use_tls_client_certs", "use_message_receive_limit", "use_websocket"]
 
 class ConfigCase(Message[_ConfigCaseFields]):
     """
@@ -292,9 +302,16 @@ class ConfigCase(Message[_ConfigCaseFields]):
             ```proto
             optional bool use_message_receive_limit = 8;
             ```
+        use_websocket:
+            If absent, indicates cases that do not use WebSocket but also
+            cases that use WebSocket if features indicate it is supported.
+
+            ```proto
+            optional bool use_websocket = 9;
+            ```
     """
 
-    __slots__ = ("version", "protocol", "codec", "compression", "stream_type", "use_tls", "use_tls_client_certs", "use_message_receive_limit")
+    __slots__ = ("version", "protocol", "codec", "compression", "stream_type", "use_tls", "use_tls_client_certs", "use_message_receive_limit", "use_websocket")
 
     if TYPE_CHECKING:
 
@@ -309,6 +326,7 @@ class ConfigCase(Message[_ConfigCaseFields]):
             use_tls: bool | None = None,
             use_tls_client_certs: bool | None = None,
             use_message_receive_limit: bool | None = None,
+            use_websocket: bool | None = None,
         ) -> None:
             pass
 
@@ -320,6 +338,7 @@ class ConfigCase(Message[_ConfigCaseFields]):
         use_tls: bool
         use_tls_client_certs: bool
         use_message_receive_limit: bool
+        use_websocket: bool
 
 _TLSCredsFields: TypeAlias = Literal["cert", "key"]
 
@@ -646,7 +665,7 @@ class Code(Enum):
 
 
 _DESC = file_desc(
-    b'\n&connectrpc/conformance/v1/config.proto\x12\x19connectrpc.conformance.v1"\xe1\x01\n\x06Config\x12?\n\x08features\x18\x01 \x01(\x0b2#.connectrpc.conformance.v1.FeaturesR\x08features\x12J\n\rinclude_cases\x18\x02 \x03(\x0b2%.connectrpc.conformance.v1.ConfigCaseR\x0cincludeCases\x12J\n\rexclude_cases\x18\x03 \x03(\x0b2%.connectrpc.conformance.v1.ConfigCaseR\x0cexcludeCases"\xb3\x07\n\x08Features\x12B\n\x08versions\x18\x01 \x03(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x08versions\x12A\n\tprotocols\x18\x02 \x03(\x0e2#.connectrpc.conformance.v1.ProtocolR\tprotocols\x128\n\x06codecs\x18\x03 \x03(\x0e2 .connectrpc.conformance.v1.CodecR\x06codecs\x12J\n\x0ccompressions\x18\x04 \x03(\x0e2&.connectrpc.conformance.v1.CompressionR\x0ccompressions\x12H\n\x0cstream_types\x18\x05 \x03(\x0e2%.connectrpc.conformance.v1.StreamTypeR\x0bstreamTypes\x12&\n\x0csupports_h2c\x18\x06 \x01(\x08H\x00R\x0bsupportsH2c\x88\x01\x01\x12&\n\x0csupports_tls\x18\x07 \x01(\x08H\x01R\x0bsupportsTls\x88\x01\x01\x12>\n\x19supports_tls_client_certs\x18\x08 \x01(\x08H\x02R\x16supportsTlsClientCerts\x88\x01\x01\x120\n\x11supports_trailers\x18\t \x01(\x08H\x03R\x10supportsTrailers\x88\x01\x01\x12R\n$supports_half_duplex_bidi_over_http1\x18\n \x01(\x08H\x04R\x1fsupportsHalfDuplexBidiOverHttp1\x88\x01\x01\x125\n\x14supports_connect_get\x18\x0b \x01(\x08H\x05R\x12supportsConnectGet\x88\x01\x01\x12H\n\x1esupports_message_receive_limit\x18\x0c \x01(\x08H\x06R\x1bsupportsMessageReceiveLimit\x88\x01\x01B\x0f\n\r_supports_h2cB\x0f\n\r_supports_tlsB\x1c\n\x1a_supports_tls_client_certsB\x14\n\x12_supports_trailersB\'\n%_supports_half_duplex_bidi_over_http1B\x17\n\x15_supports_connect_getB!\n\x1f_supports_message_receive_limit"\xb0\x04\n\nConfigCase\x12@\n\x07version\x18\x01 \x01(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x07version\x12?\n\x08protocol\x18\x02 \x01(\x0e2#.connectrpc.conformance.v1.ProtocolR\x08protocol\x126\n\x05codec\x18\x03 \x01(\x0e2 .connectrpc.conformance.v1.CodecR\x05codec\x12H\n\x0bcompression\x18\x04 \x01(\x0e2&.connectrpc.conformance.v1.CompressionR\x0bcompression\x12F\n\x0bstream_type\x18\x05 \x01(\x0e2%.connectrpc.conformance.v1.StreamTypeR\nstreamType\x12\x1c\n\x07use_tls\x18\x06 \x01(\x08H\x00R\x06useTls\x88\x01\x01\x124\n\x14use_tls_client_certs\x18\x07 \x01(\x08H\x01R\x11useTlsClientCerts\x88\x01\x01\x12>\n\x19use_message_receive_limit\x18\x08 \x01(\x08H\x02R\x16useMessageReceiveLimit\x88\x01\x01B\n\n\x08_use_tlsB\x17\n\x15_use_tls_client_certsB\x1c\n\x1a_use_message_receive_limit"0\n\x08TLSCreds\x12\x12\n\x04cert\x18\x01 \x01(\x0cR\x04cert\x12\x10\n\x03key\x18\x02 \x01(\x0cR\x03key*g\n\x0bHTTPVersion\x12\x1c\n\x18HTTP_VERSION_UNSPECIFIED\x10\x00\x12\x12\n\x0eHTTP_VERSION_1\x10\x01\x12\x12\n\x0eHTTP_VERSION_2\x10\x02\x12\x12\n\x0eHTTP_VERSION_3\x10\x03*d\n\x08Protocol\x12\x18\n\x14PROTOCOL_UNSPECIFIED\x10\x00\x12\x14\n\x10PROTOCOL_CONNECT\x10\x01\x12\x11\n\rPROTOCOL_GRPC\x10\x02\x12\x15\n\x11PROTOCOL_GRPC_WEB\x10\x03*S\n\x05Codec\x12\x15\n\x11CODEC_UNSPECIFIED\x10\x00\x12\x0f\n\x0bCODEC_PROTO\x10\x01\x12\x0e\n\nCODEC_JSON\x10\x02\x12\x12\n\nCODEC_TEXT\x10\x03\x1a\x02\x08\x01*\xb5\x01\n\x0bCompression\x12\x1b\n\x17COMPRESSION_UNSPECIFIED\x10\x00\x12\x18\n\x14COMPRESSION_IDENTITY\x10\x01\x12\x14\n\x10COMPRESSION_GZIP\x10\x02\x12\x12\n\x0eCOMPRESSION_BR\x10\x03\x12\x14\n\x10COMPRESSION_ZSTD\x10\x04\x12\x17\n\x13COMPRESSION_DEFLATE\x10\x05\x12\x16\n\x12COMPRESSION_SNAPPY\x10\x06*\xd0\x01\n\nStreamType\x12\x1b\n\x17STREAM_TYPE_UNSPECIFIED\x10\x00\x12\x15\n\x11STREAM_TYPE_UNARY\x10\x01\x12\x1d\n\x19STREAM_TYPE_CLIENT_STREAM\x10\x02\x12\x1d\n\x19STREAM_TYPE_SERVER_STREAM\x10\x03\x12\'\n#STREAM_TYPE_HALF_DUPLEX_BIDI_STREAM\x10\x04\x12\'\n#STREAM_TYPE_FULL_DUPLEX_BIDI_STREAM\x10\x05*\x94\x03\n\x04Code\x12\x14\n\x10CODE_UNSPECIFIED\x10\x00\x12\x11\n\rCODE_CANCELED\x10\x01\x12\x10\n\x0cCODE_UNKNOWN\x10\x02\x12\x19\n\x15CODE_INVALID_ARGUMENT\x10\x03\x12\x1a\n\x16CODE_DEADLINE_EXCEEDED\x10\x04\x12\x12\n\x0eCODE_NOT_FOUND\x10\x05\x12\x17\n\x13CODE_ALREADY_EXISTS\x10\x06\x12\x1a\n\x16CODE_PERMISSION_DENIED\x10\x07\x12\x1b\n\x17CODE_RESOURCE_EXHAUSTED\x10\x08\x12\x1c\n\x18CODE_FAILED_PRECONDITION\x10\t\x12\x10\n\x0cCODE_ABORTED\x10\n\x12\x15\n\x11CODE_OUT_OF_RANGE\x10\x0b\x12\x16\n\x12CODE_UNIMPLEMENTED\x10\x0c\x12\x11\n\rCODE_INTERNAL\x10\r\x12\x14\n\x10CODE_UNAVAILABLE\x10\x0e\x12\x12\n\x0eCODE_DATA_LOSS\x10\x0f\x12\x18\n\x14CODE_UNAUTHENTICATED\x10\x10b\x06proto3',
+    b'\n&connectrpc/conformance/v1/config.proto\x12\x19connectrpc.conformance.v1"\xe1\x01\n\x06Config\x12?\n\x08features\x18\x01 \x01(\x0b2#.connectrpc.conformance.v1.FeaturesR\x08features\x12J\n\rinclude_cases\x18\x02 \x03(\x0b2%.connectrpc.conformance.v1.ConfigCaseR\x0cincludeCases\x12J\n\rexclude_cases\x18\x03 \x03(\x0b2%.connectrpc.conformance.v1.ConfigCaseR\x0cexcludeCases"\xfe\x07\n\x08Features\x12B\n\x08versions\x18\x01 \x03(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x08versions\x12A\n\tprotocols\x18\x02 \x03(\x0e2#.connectrpc.conformance.v1.ProtocolR\tprotocols\x128\n\x06codecs\x18\x03 \x03(\x0e2 .connectrpc.conformance.v1.CodecR\x06codecs\x12J\n\x0ccompressions\x18\x04 \x03(\x0e2&.connectrpc.conformance.v1.CompressionR\x0ccompressions\x12H\n\x0cstream_types\x18\x05 \x03(\x0e2%.connectrpc.conformance.v1.StreamTypeR\x0bstreamTypes\x12&\n\x0csupports_h2c\x18\x06 \x01(\x08H\x00R\x0bsupportsH2c\x88\x01\x01\x12&\n\x0csupports_tls\x18\x07 \x01(\x08H\x01R\x0bsupportsTls\x88\x01\x01\x12>\n\x19supports_tls_client_certs\x18\x08 \x01(\x08H\x02R\x16supportsTlsClientCerts\x88\x01\x01\x120\n\x11supports_trailers\x18\t \x01(\x08H\x03R\x10supportsTrailers\x88\x01\x01\x12R\n$supports_half_duplex_bidi_over_http1\x18\n \x01(\x08H\x04R\x1fsupportsHalfDuplexBidiOverHttp1\x88\x01\x01\x125\n\x14supports_connect_get\x18\x0b \x01(\x08H\x05R\x12supportsConnectGet\x88\x01\x01\x12H\n\x1esupports_message_receive_limit\x18\x0c \x01(\x08H\x06R\x1bsupportsMessageReceiveLimit\x88\x01\x01\x122\n\x12supports_websocket\x18\r \x01(\x08H\x07R\x11supportsWebsocket\x88\x01\x01B\x0f\n\r_supports_h2cB\x0f\n\r_supports_tlsB\x1c\n\x1a_supports_tls_client_certsB\x14\n\x12_supports_trailersB\'\n%_supports_half_duplex_bidi_over_http1B\x17\n\x15_supports_connect_getB!\n\x1f_supports_message_receive_limitB\x15\n\x13_supports_websocket"\xec\x04\n\nConfigCase\x12@\n\x07version\x18\x01 \x01(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x07version\x12?\n\x08protocol\x18\x02 \x01(\x0e2#.connectrpc.conformance.v1.ProtocolR\x08protocol\x126\n\x05codec\x18\x03 \x01(\x0e2 .connectrpc.conformance.v1.CodecR\x05codec\x12H\n\x0bcompression\x18\x04 \x01(\x0e2&.connectrpc.conformance.v1.CompressionR\x0bcompression\x12F\n\x0bstream_type\x18\x05 \x01(\x0e2%.connectrpc.conformance.v1.StreamTypeR\nstreamType\x12\x1c\n\x07use_tls\x18\x06 \x01(\x08H\x00R\x06useTls\x88\x01\x01\x124\n\x14use_tls_client_certs\x18\x07 \x01(\x08H\x01R\x11useTlsClientCerts\x88\x01\x01\x12>\n\x19use_message_receive_limit\x18\x08 \x01(\x08H\x02R\x16useMessageReceiveLimit\x88\x01\x01\x12(\n\ruse_websocket\x18\t \x01(\x08H\x03R\x0cuseWebsocket\x88\x01\x01B\n\n\x08_use_tlsB\x17\n\x15_use_tls_client_certsB\x1c\n\x1a_use_message_receive_limitB\x10\n\x0e_use_websocket"0\n\x08TLSCreds\x12\x12\n\x04cert\x18\x01 \x01(\x0cR\x04cert\x12\x10\n\x03key\x18\x02 \x01(\x0cR\x03key*g\n\x0bHTTPVersion\x12\x1c\n\x18HTTP_VERSION_UNSPECIFIED\x10\x00\x12\x12\n\x0eHTTP_VERSION_1\x10\x01\x12\x12\n\x0eHTTP_VERSION_2\x10\x02\x12\x12\n\x0eHTTP_VERSION_3\x10\x03*d\n\x08Protocol\x12\x18\n\x14PROTOCOL_UNSPECIFIED\x10\x00\x12\x14\n\x10PROTOCOL_CONNECT\x10\x01\x12\x11\n\rPROTOCOL_GRPC\x10\x02\x12\x15\n\x11PROTOCOL_GRPC_WEB\x10\x03*S\n\x05Codec\x12\x15\n\x11CODEC_UNSPECIFIED\x10\x00\x12\x0f\n\x0bCODEC_PROTO\x10\x01\x12\x0e\n\nCODEC_JSON\x10\x02\x12\x12\n\nCODEC_TEXT\x10\x03\x1a\x02\x08\x01*\xb5\x01\n\x0bCompression\x12\x1b\n\x17COMPRESSION_UNSPECIFIED\x10\x00\x12\x18\n\x14COMPRESSION_IDENTITY\x10\x01\x12\x14\n\x10COMPRESSION_GZIP\x10\x02\x12\x12\n\x0eCOMPRESSION_BR\x10\x03\x12\x14\n\x10COMPRESSION_ZSTD\x10\x04\x12\x17\n\x13COMPRESSION_DEFLATE\x10\x05\x12\x16\n\x12COMPRESSION_SNAPPY\x10\x06*\xd0\x01\n\nStreamType\x12\x1b\n\x17STREAM_TYPE_UNSPECIFIED\x10\x00\x12\x15\n\x11STREAM_TYPE_UNARY\x10\x01\x12\x1d\n\x19STREAM_TYPE_CLIENT_STREAM\x10\x02\x12\x1d\n\x19STREAM_TYPE_SERVER_STREAM\x10\x03\x12\'\n#STREAM_TYPE_HALF_DUPLEX_BIDI_STREAM\x10\x04\x12\'\n#STREAM_TYPE_FULL_DUPLEX_BIDI_STREAM\x10\x05*\x94\x03\n\x04Code\x12\x14\n\x10CODE_UNSPECIFIED\x10\x00\x12\x11\n\rCODE_CANCELED\x10\x01\x12\x10\n\x0cCODE_UNKNOWN\x10\x02\x12\x19\n\x15CODE_INVALID_ARGUMENT\x10\x03\x12\x1a\n\x16CODE_DEADLINE_EXCEEDED\x10\x04\x12\x12\n\x0eCODE_NOT_FOUND\x10\x05\x12\x17\n\x13CODE_ALREADY_EXISTS\x10\x06\x12\x1a\n\x16CODE_PERMISSION_DENIED\x10\x07\x12\x1b\n\x17CODE_RESOURCE_EXHAUSTED\x10\x08\x12\x1c\n\x18CODE_FAILED_PRECONDITION\x10\t\x12\x10\n\x0cCODE_ABORTED\x10\n\x12\x15\n\x11CODE_OUT_OF_RANGE\x10\x0b\x12\x16\n\x12CODE_UNIMPLEMENTED\x10\x0c\x12\x11\n\rCODE_INTERNAL\x10\r\x12\x14\n\x10CODE_UNAVAILABLE\x10\x0e\x12\x12\n\x0eCODE_DATA_LOSS\x10\x0f\x12\x18\n\x14CODE_UNAUTHENTICATED\x10\x10b\x06proto3',
     [],
     {
         "Config": Config,

@@ -51,8 +51,6 @@ from ._server_shared import (
     method_info,
     method_url,
     parse_query,
-    resolve_protocols,
-    unserved_protocol_error,
 )
 from ._shared import decode_message, decompress
 from .code import Code
@@ -74,7 +72,6 @@ if TYPE_CHECKING:
     from protobuf import DescService
 
     from .compression import Compression
-    from .protocol import ProtocolType
 else:
     StartResponse = "wsgiref.types.StartResponse"
     WSGIEnvironment = "wsgiref.types.WSGIEnvironment"
@@ -116,6 +113,15 @@ def _process_headers(environ: WSGIEnvironment) -> Headers:
 
 def _decode_wsgi_header(value: str) -> str:
     return decode_header(value.encode("latin-1"))
+
+
+def _is_websocket_handshake(headers: Headers) -> bool:
+    """Whether the request asks to upgrade the connection to a WebSocket."""
+    connection = headers.get("connection", "").lower().split(",")
+    upgrade = headers.get("upgrade", "").lower().split(",")
+    return "upgrade" in (token.strip() for token in connection) and "websocket" in (
+        token.strip() for token in upgrade
+    )
 
 
 def prepare_response_headers(
@@ -260,7 +266,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
-        protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
     ) -> None: ...
 
@@ -277,7 +282,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
-        protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
     ) -> None: ...
 
@@ -291,7 +295,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
-        protocols: Iterable[ProtocolType] | None = None,
         timeout: float | None = None,
     ) -> None:
         """Initialize the WSGI application.
@@ -308,8 +311,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
                           If set to empty, disables compression.
             codecs: The codecs supported by the server. If unset, defaults to Protocol Buffers
                     binary and JSON codecs.
-            protocols: The protocols the server serves. If unset, all supported
-                protocols are served.
             timeout: The maximum time to handle a request in seconds. A request from the
                 client with a shorter timeout uses the client's timeout. If unset,
                 requests are only limited by the client's timeout.
@@ -363,7 +364,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         self._compressions = resolve_compressions(compressions)
         codecs = codecs if codecs is not None else get_default_codecs()
         self._codecs = {codec.name(): codec for codec in codecs}
-        self._protocols = resolve_protocols(protocols)
 
     @property
     def path(self) -> str:
@@ -426,6 +426,10 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
             http_method = environ["REQUEST_METHOD"]
             http_scheme = environ.get("wsgi.url_scheme", "http")
             headers = _process_headers(environ)
+            if _is_websocket_handshake(headers):
+                # WSGI cannot upgrade a connection, so the endpoint only
+                # serves requests over HTTP.
+                raise HTTPError(HTTPStatus.BAD_REQUEST, [])
             if ra := environ.get("REMOTE_ADDR"):
                 port = environ.get("REMOTE_PORT", "0")
                 client_address = f"{ra}:{port}"
@@ -434,10 +438,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
 
             content_type = headers.get("content-type", "")
             protocol = negotiate_server_protocol(content_type)
-            if protocol._protocol_type not in self._protocols:
-                raise unserved_protocol_error(
-                    self._protocols, unary=isinstance(endpoint, EndpointUnarySync)
-                )
 
             if protocol.uses_trailers():
                 send_trailers = environ.get("wsgi.ext.http.send_trailers")
