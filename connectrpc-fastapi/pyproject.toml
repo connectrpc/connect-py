@@ -54,7 +54,6 @@ test = [
   "anyio==4.16.0",
   "pyqwest>=0.14.0",
   "pytest==9.2.0",
-  "pytest-timeout==2.5.0",
   "trio==0.35.0",
 ]
 

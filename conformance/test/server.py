@@ -440,11 +440,20 @@ read_max_bytes = os.getenv("READ_MAX_BYTES")
 if read_max_bytes is not None:
     read_max_bytes = int(read_max_bytes)
 
+# The runner says whether the server must accept WebSocket streaming.
+use_websocket = os.getenv("USE_WEBSOCKET") == "1"
+# The runner sends the names the server's allow list must hold exactly.
+websocket_allowed_headers = tuple(
+    name for name in os.getenv("WEBSOCKET_ALLOWED_HEADERS", "").split(",") if name
+)
+
 asgi_app = ConformanceServiceASGIApplication(
     TestService(),
     read_max_bytes=read_max_bytes,
     compressions=(GzipCompression(), ZstdCompression(), BrotliCompression()),
     codecs=(proto_binary_codec(), proto_json_codec(_REGISTRY)),
+    websocket=use_websocket,
+    websocket_allowed_headers=websocket_allowed_headers,
 )
 wsgi_app = ConformanceServiceWSGIApplication(
     TestServiceSync(),
@@ -463,7 +472,21 @@ def _server_env(request: ServerCompatRequest) -> dict[str, str]:
     }
     if request.message_receive_limit:
         env["READ_MAX_BYTES"] = str(request.message_receive_limit)
+    env["USE_WEBSOCKET"] = str(int(request.use_websocket))
+    env["WEBSOCKET_ALLOWED_HEADERS"] = ",".join(request.websocket_allowed_headers)
     return env
+
+
+def _websocket_max_message_size(request: ServerCompatRequest) -> int | None:
+    """Return the server's cap on a WebSocket message for the receive limit.
+
+    The application's limit only applies once the server has read the whole
+    message, so the servers are configured to enforce it instead.
+    """
+    if not request.message_receive_limit:
+        return None
+    # Conformance requires the marker byte in the limit.
+    return request.message_receive_limit + 1
 
 
 _port_regex = re.compile(r".*://[^:]+:(\d+).*")
@@ -483,6 +506,18 @@ async def _consume_log(stream: AsyncIterator[bytes]) -> None:
         pass
 
 
+async def _wait_for_listen(port: int) -> None:
+    while True:
+        try:
+            _, writer = await asyncio.open_connection("127.0.0.1", port)
+        except ConnectionRefusedError:
+            await asyncio.sleep(0.01)
+            continue
+        writer.close()
+        await writer.wait_closed()
+        return
+
+
 async def serve_granian(
     request: ServerCompatRequest,
     mode: Literal["sync", "async"],
@@ -496,7 +531,10 @@ async def serve_granian(
     # we can set max-servers=1 in the runner.
     # ref: https://github.com/emmett-framework/granian/issues/711
     port = _find_free_port()
-    args = [f"--port={port}", "--workers=8"]
+    workers = 2
+    # Without a kill timeout, granian can wait indefinitely on SIGTERM for
+    # workers to stop.
+    args = [f"--port={port}", f"--workers={workers}", "--workers-kill-timeout=1"]
     if certfile:
         args.append(f"--ssl-certificate={certfile}")
     if keyfile:
@@ -523,10 +561,18 @@ async def serve_granian(
     assert stdout is not None
     stdout = _tee_to_stderr(stdout)
     try:
+        # Workers start in any order, so wait until every one has.
+        started = 0
         async for line in stdout:
-            if b"Started worker-8 runtime-1" in line:
-                break
-        port_future.set_result(port)
+            if b"Started worker-" in line:
+                started += 1
+                if started == workers:
+                    break
+        if started == workers:
+            # On Linux, granian logs "Started worker-" before the worker
+            # listens on the port, so connections can be refused until one does.
+            await _wait_for_listen(port)
+            port_future.set_result(port)
         await _consume_log(stdout)
         await proc.wait()
     except asyncio.CancelledError:
@@ -583,50 +629,6 @@ async def serve_gunicorn(
         await proc.wait()
 
 
-async def serve_hypercorn(
-    request: ServerCompatRequest,
-    mode: Literal["sync", "async"],
-    certfile: str | None,
-    keyfile: str | None,
-    cafile: str | None,
-    port_future: asyncio.Future[int],
-):
-    args = ["--bind=localhost:0"]
-    if certfile:
-        args.append(f"--certfile={certfile}")
-    if keyfile:
-        args.append(f"--keyfile={keyfile}")
-    if cafile:
-        args.append(f"--ca-certs={cafile}")
-        args.append("--verify-mode=CERT_REQUIRED")
-
-    if mode == "sync":
-        args.append("server:wsgi_app")
-    else:
-        args.append("server:asgi_app")
-
-    proc = await asyncio.create_subprocess_exec(
-        "hypercorn",
-        *args,
-        stderr=asyncio.subprocess.STDOUT,
-        stdout=asyncio.subprocess.PIPE,
-        env=_server_env(request),
-    )
-    stdout = proc.stdout
-    assert stdout is not None
-    stdout = _tee_to_stderr(stdout)
-    try:
-        async for line in stdout:
-            match = _port_regex.match(line.decode("utf-8"))
-            if match:
-                port_future.set_result(int(match.group(1)))
-                break
-        await _consume_log(stdout)
-    except asyncio.CancelledError:
-        proc.terminate()
-        await proc.wait()
-
-
 async def serve_pyvoy(
     request: ServerCompatRequest,
     mode: Literal["sync", "async"],
@@ -644,13 +646,20 @@ async def serve_pyvoy(
     if mode == "sync":
         interface = "wsgi"
         app = "server:wsgi_app"
+        # WebSockets require ASGI.
+        websockets = False
     else:
         interface = "asgi"
         app = "server:asgi_app"
+        websockets = True
 
     async def start():
         # Currently explicit env not accepted but it's safe to set it here.
         os.environ["READ_MAX_BYTES"] = str(request.message_receive_limit)
+        os.environ["USE_WEBSOCKET"] = str(int(request.use_websocket))
+        os.environ["WEBSOCKET_ALLOWED_HEADERS"] = ",".join(
+            request.websocket_allowed_headers
+        )
         async with PyvoyServer(
             app,
             port=0,
@@ -660,6 +669,9 @@ async def serve_pyvoy(
             tls_cert=tls_cert,
             tls_ca_cert=tls_ca_cert,
             loop=loop,
+            websockets=websockets,
+            websockets_max_message_size=_websocket_max_message_size(request),
+            websockets_compression_no_context_takeover=True,
         ) as server:
             if (
                 request.http_version == HTTPVersion.HTTP_VERSION_3
@@ -687,7 +699,17 @@ async def serve_uvicorn(
     cafile: str | None,
     port_future: asyncio.Future[int],
 ):
-    args = ["--port=0", "--no-access-log"]
+    args = [
+        "--port=0",
+        "--no-access-log",
+        # The default wsproto implementation does not send a close frame for
+        # protocol errors it detects itself, such as invalid UTF-8 in a text
+        # frame, so the client sees 1006 instead of 1007.
+        "--ws=websockets-sansio",
+        "--ws-per-message-deflate=false",
+    ]
+    if (max_message_size := _websocket_max_message_size(request)) is not None:
+        args.append(f"--ws-max-size={max_message_size}")
     if certfile:
         args.append(f"--ssl-certfile={certfile}")
     if keyfile:
@@ -728,7 +750,7 @@ def _find_free_port():
 
 
 Mode = Literal["sync", "async"]
-Server = Literal["granian", "gunicorn", "hypercorn", "pyvoy", "pyvoy-trio", "uvicorn"]
+Server = Literal["granian", "gunicorn", "pyvoy", "pyvoy-trio", "uvicorn"]
 
 
 class Args(argparse.Namespace):
@@ -787,12 +809,6 @@ async def main() -> None:
                     raise ValueError(msg)
                 serve_task = asyncio.create_task(
                     serve_gunicorn(request, certfile, keyfile, cafile, port_future)
-                )
-            case "hypercorn":
-                serve_task = asyncio.create_task(
-                    serve_hypercorn(
-                        request, args.mode, certfile, keyfile, cafile, port_future
-                    )
                 )
             case "pyvoy" | "pyvoy-trio":
                 serve_task = asyncio.create_task(

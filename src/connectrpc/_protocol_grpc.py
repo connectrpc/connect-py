@@ -48,8 +48,6 @@ _DEFAULT_GRPC_USER_AGENT = f"grpc-python-connect/{__version__} ({sys.version})"
 
 
 class GRPCServerProtocol:
-    _content_type = GRPC_CONTENT_TYPE_DEFAULT
-
     def create_request_context(
         self,
         method: MethodInfo[REQ, RES],
@@ -103,19 +101,19 @@ class GRPCServerProtocol:
     ) -> tuple[Compression | None, Compression]:
         req_compression_name = headers.get(GRPC_HEADER_COMPRESSION) or "identity"
         req_compression = compressions.get(req_compression_name)
-        accept_compression = headers.get(GRPC_HEADER_ACCEPT_COMPRESSION, "")
+        accept_compression = headers.getall(GRPC_HEADER_ACCEPT_COMPRESSION)
         resp_compression = negotiate_compression(accept_compression, compressions)
         return req_compression, resp_compression
 
     def trailers_only_headers(
-        self, ctx: RequestContext | None, exc: Exception
+        self, content_type: str, ctx: RequestContext | None, exc: Exception
     ) -> Headers:
         """Return the headers of a trailers-only response that reports exc."""
         headers = _status_trailers(
             ctx.response_trailers if ctx else Headers(),
             ConnectWireError.from_exception(exc),
         )
-        headers["content-type"] = self._content_type
+        headers["content-type"] = content_type
         if ctx:
             for key, value in ctx.response_headers.allitems():
                 headers.add(key, value)
@@ -123,8 +121,6 @@ class GRPCServerProtocol:
 
 
 class GRPCWebServerProtocol(GRPCServerProtocol):
-    _content_type = GRPC_WEB_CONTENT_TYPE_DEFAULT
-
     def uses_trailers(self) -> bool:
         return False
 
@@ -213,7 +209,7 @@ class GRPCEnvelopeWriter(EnvelopeWriter):
 
 
 class GRPCWebEnvelopeWriter(GRPCEnvelopeWriter):
-    def end(self, user_trailers: Headers, error: ConnectWireError | None) -> bytes:  # ty: ignore[invalid-method-override]
+    def end(self, user_trailers: Headers, error: ConnectWireError | None) -> bytes:  # ty: ignore[incompatible-method-override]
         trailers = super().end(user_trailers, error)
         data = "".join(f"{k}: {v}\r\n" for k, v in trailers.allitems()).encode()
         if self._compression:
@@ -438,7 +434,12 @@ class GRPCWebEnvelopeReader(GRPCEnvelopeReader):
             if not line:
                 continue
             key, value = line.split(b":", 1)
-            self._trailers.add(key.decode().strip(), value.decode().strip())
+            try:
+                self._trailers.add(key.decode().strip(), value.decode().strip())
+            except UnicodeDecodeError as e:
+                raise ConnectError(
+                    Code.INTERNAL, "protocol error: trailers are not valid UTF-8"
+                ) from e
         return True
 
     def get_response_trailers(

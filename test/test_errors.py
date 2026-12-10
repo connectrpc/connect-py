@@ -516,6 +516,34 @@ _client_errors = [
         None,
         id="grpc-web timeout header zero",
     ),
+    pytest.param(
+        "POST",
+        "/connectrpc.example.Haberdasher/MakeHat",
+        {"Content-Type": "application/grpc+json", "grpc-timeout": "-5m"},
+        b"",
+        HTTPStatus.OK,
+        {
+            "content-type": "application/grpc+json",
+            "grpc-status": "3",
+            "grpc-message": "protocol%20error%3A%20invalid%20timeout%20%27-5m%27",
+        },
+        None,
+        id="grpc json timeout header negative",
+    ),
+    pytest.param(
+        "POST",
+        "/connectrpc.example.Haberdasher/MakeHat",
+        {"Content-Type": "application/grpc-web+json", "grpc-timeout": "-5m"},
+        b"",
+        HTTPStatus.OK,
+        {
+            "content-type": "application/grpc-web+json",
+            "grpc-status": "3",
+            "grpc-message": "protocol%20error%3A%20invalid%20timeout%20%27-5m%27",
+        },
+        None,
+        id="grpc-web json timeout header negative",
+    ),
 ]
 
 
@@ -918,6 +946,32 @@ async def test_async_server_timeout(protocol: ProtocolType, method: str) -> None
 @pytest.mark.anyio
 @pytest.mark.parametrize("protocol", _protocols)
 @pytest.mark.parametrize("method", _blocking_methods)
+async def test_async_server_configured_timeout(
+    protocol: ProtocolType, method: str
+) -> None:
+    interceptor = _ErrorRecordingInterceptor()
+    app = HaberdasherASGIApplication(
+        _BlockingHaberdasher(), interceptors=(interceptor,), timeout=0.05
+    )
+    transport = ASGITransport(app)
+
+    async with HaberdasherClient(
+        "http://localhost", protocol=protocol, http_client=Client(transport)
+    ) as client:
+        with pytest.raises(ConnectError) as exc_info:
+            await _call_blocking(client, method)
+
+    assert exc_info.value.code == Code.DEADLINE_EXCEEDED
+    assert exc_info.value.message == "Request timed out"
+    assert len(interceptor.errors) == 1
+    assert isinstance(interceptor.errors[0], ConnectError)
+    assert interceptor.errors[0].code == Code.DEADLINE_EXCEEDED
+    assert transport.app_exception is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("protocol", _protocols)
+@pytest.mark.parametrize("method", _blocking_methods)
 # A slow handler, as on a loaded machine, lets the deadline pass before on_end.
 @pytest.mark.parametrize("block", [0, 0.1], ids=["quick_handler", "slow_handler"])
 async def test_async_server_timeout_in_on_end(
@@ -988,7 +1042,16 @@ async def test_async_server_timeout_in_on_end_keeps_handler_error(
 
 
 @pytest.mark.anyio
-async def test_async_server_timeout_writing_unary_response() -> None:
+@pytest.mark.parametrize(
+    "expected_sends",
+    [
+        pytest.param(["http.response.start"], id="start"),
+        pytest.param(["http.response.start", "http.response.body"], id="body"),
+    ],
+)
+async def test_async_server_timeout_writing_unary_response(
+    expected_sends: list[str],
+) -> None:
     """A unary response the client doesn't read is abandoned at the deadline.
 
     Nothing more can be sent, so the timeout is left to the server like any
@@ -1015,8 +1078,8 @@ async def test_async_server_timeout_writing_unary_response() -> None:
 
     async def send(message) -> None:
         sent.append(message["type"])
-        if message["type"] == "http.response.body":
-            # The client isn't reading, so the server never drains the body.
+        if sent == expected_sends:
+            # The server may have accepted the event before send returns.
             await anyio.Event().wait()
 
     scope: HTTPScope = {
@@ -1044,7 +1107,7 @@ async def test_async_server_timeout_writing_unary_response() -> None:
         pytest.fail("the response write was not abandoned at the deadline")
     assert exc_info.value.code == Code.DEADLINE_EXCEEDED
 
-    assert sent == ["http.response.start", "http.response.body"]
+    assert sent == expected_sends
     assert errors == [None]
 
 
@@ -1150,7 +1213,7 @@ async def test_async_unhandled_exception_reraised(
     class RaisingHaberdasher(Haberdasher):
         async def make_hat(self, _request, _ctx) -> Hat:
             if exception is None:
-                return None  # ty: ignore[invalid-return-type]
+                return None  # ty: ignore[invalid-explicit-return]
             msg = "Something went wrong"
             raise exception(msg)
 

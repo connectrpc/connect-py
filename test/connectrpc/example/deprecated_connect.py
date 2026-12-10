@@ -56,6 +56,10 @@ class DeprecatedServiceASGIApplication(ConnectASGIApplication[DeprecatedService]
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
+        timeout: float | None = None,
+        websocket: bool = False,
+        websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         super().__init__(
             service=service,
@@ -64,6 +68,10 @@ class DeprecatedServiceASGIApplication(ConnectASGIApplication[DeprecatedService]
             read_max_bytes=read_max_bytes,
             compressions=compressions,
             codecs=codecs,
+            timeout=timeout,
+            websocket=websocket,
+            websocket_allowed_origins=websocket_allowed_origins,
+            websocket_allowed_headers=websocket_allowed_headers,
         )
 
 
@@ -111,10 +119,12 @@ class DeprecatedServiceWSGIApplication(ConnectWSGIApplication[DeprecatedServiceS
     def __init__(
         self,
         service: DeprecatedServiceSync,
+        *,
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
+        timeout: float | None = None,
     ) -> None:
         super().__init__(
             service=service,
@@ -123,6 +133,7 @@ class DeprecatedServiceWSGIApplication(ConnectWSGIApplication[DeprecatedServiceS
             read_max_bytes=read_max_bytes,
             compressions=compressions,
             codecs=codecs,
+            timeout=timeout,
         )
 
 
@@ -190,6 +201,10 @@ class ServiceWithDeprecatedMethodsASGIApplication(ConnectASGIApplication[Service
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
+        timeout: float | None = None,
+        websocket: bool = False,
+        websocket_allowed_origins: Iterable[str] = (),
+        websocket_allowed_headers: Iterable[str] = (),
     ) -> None:
         super().__init__(
             service=service,
@@ -198,6 +213,10 @@ class ServiceWithDeprecatedMethodsASGIApplication(ConnectASGIApplication[Service
             read_max_bytes=read_max_bytes,
             compressions=compressions,
             codecs=codecs,
+            timeout=timeout,
+            websocket=websocket,
+            websocket_allowed_origins=websocket_allowed_origins,
+            websocket_allowed_headers=websocket_allowed_headers,
         )
 
 
@@ -329,10 +348,12 @@ class ServiceWithDeprecatedMethodsWSGIApplication(ConnectWSGIApplication[Service
     def __init__(
         self,
         service: ServiceWithDeprecatedMethodsSync,
+        *,
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
+        timeout: float | None = None,
     ) -> None:
         super().__init__(
             service=service,
@@ -341,6 +362,7 @@ class ServiceWithDeprecatedMethodsWSGIApplication(ConnectWSGIApplication[Service
             read_max_bytes=read_max_bytes,
             compressions=compressions,
             codecs=codecs,
+            timeout=timeout,
         )
 
 

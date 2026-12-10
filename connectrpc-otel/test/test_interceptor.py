@@ -7,6 +7,8 @@ import anyio
 import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
+from connectrpc.method import IdempotencyLevel, MethodInfo, StreamType
+from connectrpc.request import Headers, RequestContext
 from example.gen.connectrpc.eliza.v1.eliza_connect import (
     ElizaService,
     ElizaServiceASGIApplication,
@@ -15,14 +17,19 @@ from example.gen.connectrpc.eliza.v1.eliza_connect import (
     ElizaServiceSync,
     ElizaServiceWSGIApplication,
 )
-from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest, SayResponse
+from example.gen.connectrpc.eliza.v1.eliza_pb import (
+    IntroduceRequest,
+    IntroduceResponse,
+    SayRequest,
+    SayResponse,
+)
 from opentelemetry.instrumentation.asgi import (
     OpenTelemetryMiddleware as ASGIOpenTelemetryMiddleware,
 )
 from opentelemetry.instrumentation.wsgi import (
     OpenTelemetryMiddleware as WSGIOpenTelemetryMiddleware,
 )
-from opentelemetry.trace import SpanKind, StatusCode
+from opentelemetry.trace import SpanKind, StatusCode, get_current_span
 from pyqwest import Client, SyncClient
 from pyqwest.testing import ASGITransport, WSGITransport
 
@@ -30,8 +37,9 @@ from connectrpc_otel import OpenTelemetryInterceptor
 from connectrpc_otel._interceptor import _split_address
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Iterator
+
     from asgiref.typing import ASGIApplication
-    from connectrpc.request import RequestContext
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import Histogram, InMemoryMetricReader, Metric
     from opentelemetry.sdk.trace import TracerProvider
@@ -53,6 +61,12 @@ class ElizaServiceTest(ElizaService):
             raise ValueError(msg)
         return SayResponse(sentence="Hello")
 
+    async def introduce(
+        self, request: IntroduceRequest, _ctx: RequestContext
+    ) -> AsyncIterator[IntroduceResponse]:
+        for _ in range(2):
+            yield IntroduceResponse(sentence=f"Hello {request.name}")
+
 
 class ElizaServiceTestSync(ElizaServiceSync):
     def __init__(self, traceparents: list[str | None]) -> None:
@@ -66,6 +80,12 @@ class ElizaServiceTestSync(ElizaServiceSync):
             msg = "unknown error"
             raise ValueError(msg)
         return SayResponse(sentence="Hello")
+
+    def introduce(
+        self, request: IntroduceRequest, _ctx: RequestContext
+    ) -> Iterator[IntroduceResponse]:
+        for _ in range(2):
+            yield IntroduceResponse(sentence=f"Hello {request.name}")
 
 
 @pytest.fixture
@@ -226,7 +246,7 @@ async def test_basic(
         assert attrs is not None
         assert attrs["rpc.system.name"] == "connectrpc"
         assert attrs["rpc.method"] == "connectrpc.eliza.v1.ElizaService/Say"
-        assert "rpc.response.status_code" not in attrs
+        assert attrs["rpc.status_code"] == "OK"
         assert "error.type" not in attrs
         assert attrs["server.address"] == "localhost"
         assert attrs["server.port"] == 80
@@ -253,6 +273,7 @@ async def test_basic(
         "rpc.method": "connectrpc.eliza.v1.ElizaService/Say",
         "server.address": "localhost",
         "server.port": 80,
+        "rpc.status_code": "OK",
     }
 
     server_metric = metrics[1]
@@ -271,7 +292,75 @@ async def test_basic(
         "rpc.method": "connectrpc.eliza.v1.ElizaService/Say",
         "server.address": "localhost",
         "server.port": 80,
+        "rpc.status_code": "OK",
     }
+
+
+@pytest.mark.anyio
+async def test_server_stream(
+    client: ElizaServiceClient | ElizaServiceClientSync,
+    span_exporter: InMemorySpanExporter,
+) -> None:
+    def is_current() -> bool:
+        return get_current_span().get_span_context().is_valid
+
+    request = IntroduceRequest(name="Bob")
+    if isinstance(client, ElizaServiceClient):
+        current = [is_current() async for _ in client.introduce(request)]
+    else:
+        current = await anyio.to_thread.run_sync(
+            lambda: [is_current() for _ in client.introduce(request)]
+        )
+
+    # The client span isn't current while the caller handles messages.
+    assert current == [False, False]
+    spans = span_exporter.get_finished_spans()
+    assert [s.kind for s in spans] == [SpanKind.SERVER, SpanKind.CLIENT]
+    server_parent_context = spans[0].parent
+    assert server_parent_context is not None
+    assert server_parent_context.span_id == spans[1].context.span_id
+
+
+@pytest.mark.parametrize(
+    ("client", "stream_type", "current"),
+    [
+        (True, StreamType.UNARY, True),
+        (True, StreamType.CLIENT_STREAM, True),
+        (True, StreamType.SERVER_STREAM, False),
+        (True, StreamType.BIDI_STREAM, False),
+        (False, StreamType.UNARY, True),
+        (False, StreamType.CLIENT_STREAM, True),
+        (False, StreamType.SERVER_STREAM, True),
+        (False, StreamType.BIDI_STREAM, True),
+    ],
+)
+def test_current_span(
+    tracer_provider: TracerProvider,
+    client: bool,
+    stream_type: StreamType,
+    current: bool,
+) -> None:
+    interceptor = OpenTelemetryInterceptor(
+        tracer_provider=tracer_provider, client=client
+    )
+    method = MethodInfo(
+        name="Say",
+        service_name="connectrpc.eliza.v1.ElizaService",
+        input=SayRequest,
+        output=SayResponse,
+        idempotency_level=IdempotencyLevel.UNKNOWN,
+        stream_type=stream_type,
+    )
+    ctx = RequestContext(method=method, http_method="POST", request_headers=Headers())
+
+    token = interceptor.on_start_sync(ctx)
+    try:
+        assert (get_current_span() is token[0]) == current
+        # Clients carry the span in the request headers either way.
+        assert ("traceparent" in ctx.request_headers) == client
+    finally:
+        interceptor.on_end_sync(token, ctx, None)
+    assert not get_current_span().get_span_context().is_valid
 
 
 @pytest.mark.anyio
@@ -301,14 +390,16 @@ async def test_connect_error(
     assert client_trace_context.trace_id == server_trace_context.trace_id
     assert server_parent_context.span_id == client_trace_context.span_id
 
+    # FAILED_PRECONDITION is the client's fault, not the server's.
+    assert [s.status.status_code for s in spans] == [StatusCode.UNSET, StatusCode.ERROR]
     for span in spans:
-        assert span.status.status_code == StatusCode.ERROR
+        assert [e.name for e in span.events] == ["exception"]
         attrs = span.attributes
         assert attrs is not None
         assert attrs["rpc.system.name"] == "connectrpc"
         assert attrs["rpc.method"] == "connectrpc.eliza.v1.ElizaService/Say"
-        assert attrs["rpc.response.status_code"] == "failed_precondition"
-        assert attrs["error.type"] == "ConnectError"
+        assert attrs["rpc.status_code"] == "FAILED_PRECONDITION"
+        assert attrs["error.type"] == "FAILED_PRECONDITION"
         assert attrs["server.address"] == "localhost"
         assert attrs["server.port"] == 80
 
@@ -334,8 +425,8 @@ async def test_connect_error(
         "rpc.method": "connectrpc.eliza.v1.ElizaService/Say",
         "server.address": "localhost",
         "server.port": 80,
-        "error.type": "ConnectError",
-        "rpc.response.status_code": "failed_precondition",
+        "error.type": "FAILED_PRECONDITION",
+        "rpc.status_code": "FAILED_PRECONDITION",
     }
 
     server_metric = metrics[1]
@@ -354,8 +445,8 @@ async def test_connect_error(
         "rpc.method": "connectrpc.eliza.v1.ElizaService/Say",
         "server.address": "localhost",
         "server.port": 80,
-        "error.type": "ConnectError",
-        "rpc.response.status_code": "failed_precondition",
+        "error.type": "FAILED_PRECONDITION",
+        "rpc.status_code": "FAILED_PRECONDITION",
     }
 
 
@@ -392,21 +483,15 @@ async def test_unknown_error(
         assert attrs is not None
         assert attrs["rpc.system.name"] == "connectrpc"
         assert attrs["rpc.method"] == "connectrpc.eliza.v1.ElizaService/Say"
-        assert attrs["rpc.response.status_code"] == "unknown"
+        assert attrs["rpc.status_code"] == "UNKNOWN"
+        assert attrs["error.type"] == "UNKNOWN"
         assert attrs["server.address"] == "localhost"
         assert attrs["server.port"] == 80
 
     server_attrs = spans[0].attributes
     assert server_attrs is not None
-    # Server sees the ValueError itself
-    assert server_attrs["error.type"] == "ValueError"
     assert server_attrs["client.address"] == "123.456.7.89"
     assert server_attrs["client.port"] == 143
-
-    client_attrs = spans[1].attributes
-    assert client_attrs is not None
-    # Client just sees a ConnectError
-    assert client_attrs["error.type"] == "ConnectError"
 
     metrics = get_metric_data(metric_reader)
     client_metric = metrics[0]
@@ -425,8 +510,8 @@ async def test_unknown_error(
         "rpc.method": "connectrpc.eliza.v1.ElizaService/Say",
         "server.address": "localhost",
         "server.port": 80,
-        "error.type": "ConnectError",
-        "rpc.response.status_code": "unknown",
+        "error.type": "UNKNOWN",
+        "rpc.status_code": "UNKNOWN",
     }
 
     server_metric = metrics[1]
@@ -445,8 +530,8 @@ async def test_unknown_error(
         "rpc.method": "connectrpc.eliza.v1.ElizaService/Say",
         "server.address": "localhost",
         "server.port": 80,
-        "rpc.response.status_code": "unknown",
-        "error.type": "ValueError",
+        "rpc.status_code": "UNKNOWN",
+        "error.type": "UNKNOWN",
     }
 
 
@@ -510,7 +595,7 @@ async def test_http_server_parent(
         assert attrs is not None
         assert attrs["rpc.system.name"] == "connectrpc"
         assert attrs["rpc.method"] == "connectrpc.eliza.v1.ElizaService/Say"
-        assert "rpc.response.status_code" not in attrs
+        assert attrs["rpc.status_code"] == "OK"
         assert "error.type" not in attrs
         assert attrs["server.address"] == "localhost"
         assert attrs["server.port"] == 80
@@ -567,7 +652,7 @@ async def test_non_standard_port(
         assert attrs is not None
         assert attrs["rpc.system.name"] == "connectrpc"
         assert attrs["rpc.method"] == "connectrpc.eliza.v1.ElizaService/Say"
-        assert "rpc.response.status_code" not in attrs
+        assert attrs["rpc.status_code"] == "OK"
         assert "error.type" not in attrs
         assert attrs["server.address"] == "localhost"
         assert attrs["server.port"] == 9123

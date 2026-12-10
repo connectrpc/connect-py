@@ -11,6 +11,7 @@ import trio
 import trio.lowlevel
 from pyqwest import (
     Client,
+    Headers as HTTPHeaders,
     ReadError,
     RemoteProtocolError,
     Request,
@@ -396,6 +397,101 @@ def test_transport_error_sync(error: Exception, code: Code) -> None:
                 pass
         assert exc_info.value.code == code
         assert exc_info.value.__cause__ is error
+
+
+_oversized_body_cases = [
+    ("unary", 200, "application/proto"),
+    ("unary", 400, "application/json"),
+    ("server_stream", 400, "application/json"),
+]
+_oversized_body_chunk_size = 1024
+
+
+class _OversizedBodyTransport(Transport):
+    def __init__(self, status: int, content_type: str) -> None:
+        self._status = status
+        self._content_type = content_type
+        self.chunks_read = 0
+
+    async def _content(self) -> AsyncIterator[bytes]:
+        for _ in range(100):
+            self.chunks_read += 1
+            yield b"\0" * _oversized_body_chunk_size
+
+    async def execute(self, request: Request) -> Response:
+        del request
+        return Response(
+            status=self._status,
+            headers=HTTPHeaders([("content-type", self._content_type)]),
+            content=self._content(),
+        )
+
+
+class _OversizedBodySyncTransport(SyncTransport):
+    def __init__(self, status: int, content_type: str) -> None:
+        self._status = status
+        self._content_type = content_type
+        self.chunks_read = 0
+
+    def _content(self) -> Iterator[bytes]:
+        for _ in range(100):
+            self.chunks_read += 1
+            yield b"\0" * _oversized_body_chunk_size
+
+    def execute_sync(self, request: SyncRequest) -> SyncResponse:
+        del request
+        return SyncResponse(
+            status=self._status,
+            headers=HTTPHeaders([("content-type", self._content_type)]),
+            content=self._content(),
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("method", "status", "content_type"), _oversized_body_cases)
+async def test_oversized_body_async(
+    method: str, status: int, content_type: str
+) -> None:
+    """A body over read_max_bytes is RESOURCE_EXHAUSTED once the limit is passed."""
+    transport = _OversizedBodyTransport(status, content_type)
+    async with HaberdasherClient(
+        "http://localhost",
+        read_max_bytes=_oversized_body_chunk_size,
+        http_client=Client(transport),
+    ) as client:
+        with pytest.raises(ConnectError) as exc_info:
+            match method:
+                case "unary":
+                    await client.make_hat(Size(inches=10))
+                case "server_stream":
+                    async for _ in client.make_similar_hats(Size(inches=10)):
+                        pass
+    assert exc_info.value.code == Code.RESOURCE_EXHAUSTED
+    # The limit is one chunk, so reading stops at the second.
+    assert transport.chunks_read == 2
+
+
+@pytest.mark.parametrize(("method", "status", "content_type"), _oversized_body_cases)
+def test_oversized_body_sync(method: str, status: int, content_type: str) -> None:
+    """A body over read_max_bytes is RESOURCE_EXHAUSTED once the limit is passed."""
+    transport = _OversizedBodySyncTransport(status, content_type)
+    with (
+        HaberdasherClientSync(
+            "http://localhost",
+            read_max_bytes=_oversized_body_chunk_size,
+            http_client=SyncClient(transport),
+        ) as client,
+        pytest.raises(ConnectError) as exc_info,
+    ):
+        match method:
+            case "unary":
+                client.make_hat(Size(inches=10))
+            case "server_stream":
+                for _ in client.make_similar_hats(Size(inches=10)):
+                    pass
+    assert exc_info.value.code == Code.RESOURCE_EXHAUSTED
+    # The limit is one chunk, so reading stops at the second.
+    assert transport.chunks_read == 2
 
 
 @pytest.mark.anyio

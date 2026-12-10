@@ -3,12 +3,12 @@ from __future__ import annotations
 import base64
 import contextvars
 import functools
+import math
 import traceback
 from abc import ABC
 from dataclasses import dataclass, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Generic, TypeVar, cast, overload
-from urllib.parse import parse_qs
 
 from typing_extensions import deprecated
 
@@ -47,8 +47,10 @@ from ._server_shared import (
     EndpointServerStreamSync,
     EndpointUnarySync,
     check_deadline,
+    decode_header,
     method_info,
     method_url,
+    parse_query,
 )
 from ._shared import decode_message, decompress
 from .code import Code
@@ -95,17 +97,31 @@ EndpointSync = (
 
 
 def _process_headers(environ: WSGIEnvironment) -> Headers:
+    # WSGI servers pass header bytes as Latin-1 strings.
     headers = Headers()
     if "CONTENT_TYPE" in environ:
-        headers["content-type"] = environ["CONTENT_TYPE"]
+        headers["content-type"] = _decode_wsgi_header(environ["CONTENT_TYPE"])
     if "CONTENT_LENGTH" in environ:
-        headers["content-length"] = environ["CONTENT_LENGTH"]
+        headers["content-length"] = _decode_wsgi_header(environ["CONTENT_LENGTH"])
 
     for key, value in environ.items():
         if key.startswith("HTTP_"):
             header = key[5:].replace("_", "-")
-            headers[header] = value
+            headers[header] = _decode_wsgi_header(value)
     return headers
+
+
+def _decode_wsgi_header(value: str) -> str:
+    return decode_header(value.encode("latin-1"))
+
+
+def _is_websocket_handshake(headers: Headers) -> bool:
+    """Whether the request asks to upgrade the connection to a WebSocket."""
+    connection = headers.get("connection", "").lower().split(",")
+    upgrade = headers.get("upgrade", "").lower().split(",")
+    return "upgrade" in (token.strip() for token in connection) and "websocket" in (
+        token.strip() for token in upgrade
+    )
 
 
 def prepare_response_headers(
@@ -250,6 +266,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
+        timeout: float | None = None,
     ) -> None: ...
 
     @overload
@@ -265,6 +282,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
+        timeout: float | None = None,
     ) -> None: ...
 
     def __init__(
@@ -277,6 +295,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
         codecs: Iterable[Codec] | None = None,
+        timeout: float | None = None,
     ) -> None:
         """Initialize the WSGI application.
 
@@ -292,9 +311,19 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
                           If set to empty, disables compression.
             codecs: The codecs supported by the server. If unset, defaults to Protocol Buffers
                     binary and JSON codecs.
+            timeout: The maximum time to handle a request in seconds. A request from the
+                client with a shorter timeout uses the client's timeout. If unset,
+                requests are only limited by the client's timeout.
+                Because WSGI doesn't have a general timeout mechanism, this doesn't
+                stop a running handler. It only determines what
+                RequestContext.timeout_ms returns, which handlers can use to set
+                timeouts with other libraries.
 
         """
         super().__init__()
+        if timeout is not None and not (timeout > 0 and math.isfinite(timeout)):
+            msg = f"timeout must be a positive, finite number of seconds, got {timeout}"
+            raise ValueError(msg)
         self._desc: DescService | None
         self._path: str | None
         if desc is not None:
@@ -330,6 +359,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
                 for path, endpoint in endpoints.items()
             }
         self._endpoints = endpoints
+        self._timeout = timeout
         self._read_max_bytes = read_max_bytes
         self._compressions = resolve_compressions(compressions)
         codecs = codecs if codecs is not None else get_default_codecs()
@@ -375,6 +405,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         self, environ: WSGIEnvironment, start_response: StartResponse
     ) -> Iterable[bytes]:
         ctx: RequestContext | None = None
+        content_type = ""
         protocol: ServerProtocol | None = None
         stream: _StreamResponse | None = None
         send_trailers: Callable[[list[tuple[str, str]]], None] | None = None
@@ -395,6 +426,10 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
             http_method = environ["REQUEST_METHOD"]
             http_scheme = environ.get("wsgi.url_scheme", "http")
             headers = _process_headers(environ)
+            if _is_websocket_handshake(headers):
+                # WSGI cannot upgrade a connection, so the endpoint only
+                # serves requests over HTTP.
+                raise HTTPError(HTTPStatus.BAD_REQUEST, [])
             if ra := environ.get("REMOTE_ADDR"):
                 port = environ.get("REMOTE_PORT", "0")
                 client_address = f"{ra}:{port}"
@@ -438,6 +473,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
             ctx = protocol.create_request_context(
                 endpoint.method, http_method, http_scheme, headers, client_address
             )
+            ctx._apply_server_timeout(self._timeout)
             check_deadline(ctx)
 
             if isinstance(endpoint, EndpointUnarySync) and isinstance(
@@ -483,7 +519,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
             # An HTTP error is always a plain HTTP response.
             if stream is not None and not isinstance(e, HTTPError):
                 return stream.end(start_response, send_trailers, ctx, e)
-            return self._handle_error(e, ctx, protocol, start_response)
+            return self._handle_error(e, ctx, protocol, content_type, start_response)
 
     def _handle_unary(
         self,
@@ -496,8 +532,9 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         headers: Headers,
     ) -> Iterable[bytes]:
         if http_method == "GET":
-            query_params = parse_qs(
-                environ.get("QUERY_STRING", ""), keep_blank_values=True
+            # WSGI servers pass the query string's bytes as a Latin-1 string.
+            query_params = parse_query(
+                environ.get("QUERY_STRING", "").encode("latin-1")
             )
             codec_name = query_params.get("encoding", ("",))[0]
         else:
@@ -549,7 +586,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         }
 
         # Handle compression if accepted
-        accept_encoding = headers.get("accept-encoding", "identity")
+        accept_encoding = headers.getall("accept-encoding")
         compression = negotiate_compression(accept_encoding, self._compressions)
         res_bytes = compression.compress(res_bytes)
         response_headers = prepare_response_headers(base_headers, compression.name())
@@ -757,6 +794,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         exc: Exception,
         ctx: RequestContext | None,
         protocol: ServerProtocol | None,
+        content_type: str,
         start_response: StartResponse,
     ) -> Iterable[bytes]:
         """Handle and log errors with detailed information."""
@@ -766,7 +804,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         if isinstance(protocol, GRPCServerProtocol) and not isinstance(exc, HTTPError):
             # gRPC clients read the status from trailers, so this is a trailers-only
             # response: HTTP 200 with the gRPC status in the headers.
-            grpc_headers = protocol.trailers_only_headers(ctx, exc)
+            grpc_headers = protocol.trailers_only_headers(content_type, ctx, exc)
             start_response("200 OK", list(grpc_headers.allitems()))
             return []
         if isinstance(exc, HTTPError):

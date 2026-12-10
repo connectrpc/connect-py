@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from .config_pb import Code, Codec, Compression, HTTPVersion, Protocol
 
 
-_TestSuiteFields: TypeAlias = Literal["name", "mode", "test_cases", "relevant_protocols", "relevant_http_versions", "relevant_codecs", "relevant_compressions", "connect_version_mode", "relies_on_tls", "relies_on_tls_client_certs", "relies_on_connect_get", "relies_on_message_receive_limit"]
+_TestSuiteFields: TypeAlias = Literal["name", "mode", "test_cases", "relevant_protocols", "relevant_http_versions", "relevant_codecs", "relevant_compressions", "connect_version_mode", "relies_on_tls", "relies_on_tls_client_certs", "relies_on_connect_get", "relies_on_message_receive_limit", "relies_on_websocket"]
 
 class TestSuite(Message[_TestSuiteFields]):
     """
@@ -124,9 +124,17 @@ class TestSuite(Message[_TestSuiteFields]):
             ```proto
             bool relies_on_message_receive_limit = 12;
             ```
+        relies_on_websocket:
+            If true, the cases in this suite rely on WebSocket streaming for the
+            Connect protocol and will only be run over WebSocket. (Should only be
+            true if the only relevant protocol is Connect.)
+
+            ```proto
+            bool relies_on_websocket = 13;
+            ```
     """
 
-    __slots__ = ("name", "mode", "test_cases", "relevant_protocols", "relevant_http_versions", "relevant_codecs", "relevant_compressions", "connect_version_mode", "relies_on_tls", "relies_on_tls_client_certs", "relies_on_connect_get", "relies_on_message_receive_limit")
+    __slots__ = ("name", "mode", "test_cases", "relevant_protocols", "relevant_http_versions", "relevant_codecs", "relevant_compressions", "connect_version_mode", "relies_on_tls", "relies_on_tls_client_certs", "relies_on_connect_get", "relies_on_message_receive_limit", "relies_on_websocket")
 
     if TYPE_CHECKING:
 
@@ -145,6 +153,7 @@ class TestSuite(Message[_TestSuiteFields]):
             relies_on_tls_client_certs: bool = False,
             relies_on_connect_get: bool = False,
             relies_on_message_receive_limit: bool = False,
+            relies_on_websocket: bool = False,
         ) -> None:
             pass
 
@@ -160,6 +169,7 @@ class TestSuite(Message[_TestSuiteFields]):
         relies_on_tls_client_certs: bool
         relies_on_connect_get: bool
         relies_on_message_receive_limit: bool
+        relies_on_websocket: bool
 
     class TestMode(Enum):
         """
@@ -232,7 +242,7 @@ class TestSuite(Message[_TestSuiteFields]):
         REQUIRE = 1
         IGNORE = 2
 
-_TestCaseFields: TypeAlias = Literal["request", "expand_requests", "expected_response", "other_allowed_error_codes"]
+_TestCaseFields: TypeAlias = Literal["request", "expand_requests", "expected_response", "other_allowed_error_codes", "other_allowed_error_messages"]
 
 class TestCase(Message[_TestCaseFields]):
     """
@@ -304,9 +314,21 @@ class TestCase(Message[_TestCaseFields]):
             ```proto
             repeated connectrpc.conformance.v1.Code other_allowed_error_codes = 4 [packed = true];
             ```
+        other_allowed_error_messages:
+            When expected_response indicates that an error with a message is expected, in
+            some cases, the actual error message returned may be flexible. In that case,
+            this field provides other acceptable error messages, in addition to the one
+            indicated in the expected_response. As long as the actual error's message
+            equals any of these, the error is considered conformant, and the test case
+            can pass. This field may only be used when expected_response has an error
+            with a message.
+
+            ```proto
+            repeated string other_allowed_error_messages = 5;
+            ```
     """
 
-    __slots__ = ("request", "expand_requests", "expected_response", "other_allowed_error_codes")
+    __slots__ = ("request", "expand_requests", "expected_response", "other_allowed_error_codes", "other_allowed_error_messages")
 
     if TYPE_CHECKING:
 
@@ -317,6 +339,7 @@ class TestCase(Message[_TestCaseFields]):
             expand_requests: list[TestCase.ExpandedSize] | None = None,
             expected_response: ClientResponseResult | None = None,
             other_allowed_error_codes: list[Code] | None = None,
+            other_allowed_error_messages: list[str] | None = None,
         ) -> None:
             pass
 
@@ -324,6 +347,7 @@ class TestCase(Message[_TestCaseFields]):
         expand_requests: list[TestCase.ExpandedSize]
         expected_response: ClientResponseResult | None
         other_allowed_error_codes: list[Code]
+        other_allowed_error_messages: list[str]
 
     _ExpandedSizeFields: TypeAlias = Literal["size_relative_to_limit"]
 
@@ -360,7 +384,7 @@ class TestCase(Message[_TestCaseFields]):
 
 
 _DESC = file_desc(
-    b'\n%connectrpc/conformance/v1/suite.proto\x12\x19connectrpc.conformance.v1\x1a-connectrpc/conformance/v1/client_compat.proto\x1a&connectrpc/conformance/v1/config.proto"\x96\x08\n\tTestSuite\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12A\n\x04mode\x18\x02 \x01(\x0e2-.connectrpc.conformance.v1.TestSuite.TestModeR\x04mode\x12B\n\ntest_cases\x18\x03 \x03(\x0b2#.connectrpc.conformance.v1.TestCaseR\ttestCases\x12R\n\x12relevant_protocols\x18\x04 \x03(\x0e2#.connectrpc.conformance.v1.ProtocolR\x11relevantProtocols\x12\\\n\x16relevant_http_versions\x18\x05 \x03(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x14relevantHttpVersions\x12I\n\x0frelevant_codecs\x18\x06 \x03(\x0e2 .connectrpc.conformance.v1.CodecR\x0erelevantCodecs\x12[\n\x15relevant_compressions\x18\x07 \x03(\x0e2&.connectrpc.conformance.v1.CompressionR\x14relevantCompressions\x12i\n\x14connect_version_mode\x18\x08 \x01(\x0e27.connectrpc.conformance.v1.TestSuite.ConnectVersionModeR\x12connectVersionMode\x12"\n\rrelies_on_tls\x18\t \x01(\x08R\x0breliesOnTls\x12:\n\x1arelies_on_tls_client_certs\x18\n \x01(\x08R\x16reliesOnTlsClientCerts\x121\n\x15relies_on_connect_get\x18\x0b \x01(\x08R\x12reliesOnConnectGet\x12D\n\x1frelies_on_message_receive_limit\x18\x0c \x01(\x08R\x1breliesOnMessageReceiveLimit"Q\n\x08TestMode\x12\x19\n\x15TEST_MODE_UNSPECIFIED\x10\x00\x12\x14\n\x10TEST_MODE_CLIENT\x10\x01\x12\x14\n\x10TEST_MODE_SERVER\x10\x02"}\n\x12ConnectVersionMode\x12$\n CONNECT_VERSION_MODE_UNSPECIFIED\x10\x00\x12 \n\x1cCONNECT_VERSION_MODE_REQUIRE\x10\x01\x12\x1f\n\x1bCONNECT_VERSION_MODE_IGNORE\x10\x02"\xce\x03\n\x08TestCase\x12H\n\x07request\x18\x01 \x01(\x0b2..connectrpc.conformance.v1.ClientCompatRequestR\x07request\x12Y\n\x0fexpand_requests\x18\x02 \x03(\x0b20.connectrpc.conformance.v1.TestCase.ExpandedSizeR\x0eexpandRequests\x12\\\n\x11expected_response\x18\x03 \x01(\x0b2/.connectrpc.conformance.v1.ClientResponseResultR\x10expectedResponse\x12Z\n\x19other_allowed_error_codes\x18\x04 \x03(\x0e2\x1f.connectrpc.conformance.v1.CodeR\x16otherAllowedErrorCodes\x1ac\n\x0cExpandedSize\x128\n\x16size_relative_to_limit\x18\x01 \x01(\x05H\x00R\x13sizeRelativeToLimit\x88\x01\x01B\x19\n\x17_size_relative_to_limitb\x06proto3',
+    b'\n%connectrpc/conformance/v1/suite.proto\x12\x19connectrpc.conformance.v1\x1a-connectrpc/conformance/v1/client_compat.proto\x1a&connectrpc/conformance/v1/config.proto"\xc6\x08\n\tTestSuite\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12A\n\x04mode\x18\x02 \x01(\x0e2-.connectrpc.conformance.v1.TestSuite.TestModeR\x04mode\x12B\n\ntest_cases\x18\x03 \x03(\x0b2#.connectrpc.conformance.v1.TestCaseR\ttestCases\x12R\n\x12relevant_protocols\x18\x04 \x03(\x0e2#.connectrpc.conformance.v1.ProtocolR\x11relevantProtocols\x12\\\n\x16relevant_http_versions\x18\x05 \x03(\x0e2&.connectrpc.conformance.v1.HTTPVersionR\x14relevantHttpVersions\x12I\n\x0frelevant_codecs\x18\x06 \x03(\x0e2 .connectrpc.conformance.v1.CodecR\x0erelevantCodecs\x12[\n\x15relevant_compressions\x18\x07 \x03(\x0e2&.connectrpc.conformance.v1.CompressionR\x14relevantCompressions\x12i\n\x14connect_version_mode\x18\x08 \x01(\x0e27.connectrpc.conformance.v1.TestSuite.ConnectVersionModeR\x12connectVersionMode\x12"\n\rrelies_on_tls\x18\t \x01(\x08R\x0breliesOnTls\x12:\n\x1arelies_on_tls_client_certs\x18\n \x01(\x08R\x16reliesOnTlsClientCerts\x121\n\x15relies_on_connect_get\x18\x0b \x01(\x08R\x12reliesOnConnectGet\x12D\n\x1frelies_on_message_receive_limit\x18\x0c \x01(\x08R\x1breliesOnMessageReceiveLimit\x12.\n\x13relies_on_websocket\x18\r \x01(\x08R\x11reliesOnWebsocket"Q\n\x08TestMode\x12\x19\n\x15TEST_MODE_UNSPECIFIED\x10\x00\x12\x14\n\x10TEST_MODE_CLIENT\x10\x01\x12\x14\n\x10TEST_MODE_SERVER\x10\x02"}\n\x12ConnectVersionMode\x12$\n CONNECT_VERSION_MODE_UNSPECIFIED\x10\x00\x12 \n\x1cCONNECT_VERSION_MODE_REQUIRE\x10\x01\x12\x1f\n\x1bCONNECT_VERSION_MODE_IGNORE\x10\x02"\x8f\x04\n\x08TestCase\x12H\n\x07request\x18\x01 \x01(\x0b2..connectrpc.conformance.v1.ClientCompatRequestR\x07request\x12Y\n\x0fexpand_requests\x18\x02 \x03(\x0b20.connectrpc.conformance.v1.TestCase.ExpandedSizeR\x0eexpandRequests\x12\\\n\x11expected_response\x18\x03 \x01(\x0b2/.connectrpc.conformance.v1.ClientResponseResultR\x10expectedResponse\x12Z\n\x19other_allowed_error_codes\x18\x04 \x03(\x0e2\x1f.connectrpc.conformance.v1.CodeR\x16otherAllowedErrorCodes\x12?\n\x1cother_allowed_error_messages\x18\x05 \x03(\tR\x19otherAllowedErrorMessages\x1ac\n\x0cExpandedSize\x128\n\x16size_relative_to_limit\x18\x01 \x01(\x05H\x00R\x13sizeRelativeToLimit\x88\x01\x01B\x19\n\x17_size_relative_to_limitb\x06proto3',
     [
         client_compat_pb.desc(),
         config_pb.desc(),

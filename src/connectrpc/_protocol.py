@@ -17,8 +17,6 @@ from .errors import ConnectError, ErrorDetail
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from pyqwest import FullResponse
-
     from ._codec import Codec
     from ._compression import Compression
     from ._envelope import EnvelopeWriter
@@ -99,14 +97,15 @@ class ConnectWireError:
         return ConnectWireError(Code.UNKNOWN, str(exc), details=())
 
     @staticmethod
-    def from_response(response: FullResponse) -> ConnectWireError:
+    def from_body(status: int, body: bytes | bytearray) -> ConnectWireError:
+        """Return the error described by a non-200 response's status and body."""
         try:
-            data = response.json()
+            data = json.loads(body)
         except ValueError:
             data = None
         if isinstance(data, dict):
-            return ConnectWireError.from_dict(data, response.status, Code.UNAVAILABLE)
-        return ConnectWireError.from_http_status(response.status)
+            return ConnectWireError.from_dict(data, status, Code.UNAVAILABLE)
+        return ConnectWireError.from_http_status(status)
 
     @staticmethod
     def from_dict(
