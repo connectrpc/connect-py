@@ -9,7 +9,6 @@ from abc import ABC
 from dataclasses import dataclass, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Generic, TypeVar, cast, overload
-from urllib.parse import parse_qs
 
 from typing_extensions import deprecated
 
@@ -48,8 +47,10 @@ from ._server_shared import (
     EndpointServerStreamSync,
     EndpointUnarySync,
     check_deadline,
+    decode_header,
     method_info,
     method_url,
+    parse_query,
 )
 from ._shared import decode_message, decompress
 from .code import Code
@@ -96,17 +97,22 @@ EndpointSync = (
 
 
 def _process_headers(environ: WSGIEnvironment) -> Headers:
+    # WSGI servers pass header bytes as Latin-1 strings.
     headers = Headers()
     if "CONTENT_TYPE" in environ:
-        headers["content-type"] = environ["CONTENT_TYPE"]
+        headers["content-type"] = _decode_wsgi_header(environ["CONTENT_TYPE"])
     if "CONTENT_LENGTH" in environ:
-        headers["content-length"] = environ["CONTENT_LENGTH"]
+        headers["content-length"] = _decode_wsgi_header(environ["CONTENT_LENGTH"])
 
     for key, value in environ.items():
         if key.startswith("HTTP_"):
             header = key[5:].replace("_", "-")
-            headers[header] = value
+            headers[header] = _decode_wsgi_header(value)
     return headers
+
+
+def _decode_wsgi_header(value: str) -> str:
+    return decode_header(value.encode("latin-1"))
 
 
 def _is_websocket_handshake(headers: Headers) -> bool:
@@ -526,8 +532,9 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         headers: Headers,
     ) -> Iterable[bytes]:
         if http_method == "GET":
-            query_params = parse_qs(
-                environ.get("QUERY_STRING", ""), keep_blank_values=True
+            # WSGI servers pass the query string's bytes as a Latin-1 string.
+            query_params = parse_query(
+                environ.get("QUERY_STRING", "").encode("latin-1")
             )
             codec_name = query_params.get("encoding", ("",))[0]
         else:
@@ -579,7 +586,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         }
 
         # Handle compression if accepted
-        accept_encoding = headers.get("accept-encoding", "identity")
+        accept_encoding = headers.getall("accept-encoding")
         compression = negotiate_compression(accept_encoding, self._compressions)
         res_bytes = compression.compress(res_bytes)
         response_headers = prepare_response_headers(base_headers, compression.name())

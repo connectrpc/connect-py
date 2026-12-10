@@ -506,6 +506,18 @@ async def _consume_log(stream: AsyncIterator[bytes]) -> None:
         pass
 
 
+async def _wait_for_listen(port: int) -> None:
+    while True:
+        try:
+            _, writer = await asyncio.open_connection("127.0.0.1", port)
+        except ConnectionRefusedError:
+            await asyncio.sleep(0.01)
+            continue
+        writer.close()
+        await writer.wait_closed()
+        return
+
+
 async def serve_granian(
     request: ServerCompatRequest,
     mode: Literal["sync", "async"],
@@ -519,7 +531,7 @@ async def serve_granian(
     # we can set max-servers=1 in the runner.
     # ref: https://github.com/emmett-framework/granian/issues/711
     port = _find_free_port()
-    workers = 8
+    workers = 2
     # Without a kill timeout, granian can wait indefinitely on SIGTERM for
     # workers to stop.
     args = [f"--port={port}", f"--workers={workers}", "--workers-kill-timeout=1"]
@@ -555,8 +567,12 @@ async def serve_granian(
             if b"Started worker-" in line:
                 started += 1
                 if started == workers:
-                    port_future.set_result(port)
                     break
+        if started == workers:
+            # On Linux, granian logs "Started worker-" before the worker
+            # listens on the port, so connections can be refused until one does.
+            await _wait_for_listen(port)
+            port_future.set_result(port)
         await _consume_log(stdout)
         await proc.wait()
     except asyncio.CancelledError:

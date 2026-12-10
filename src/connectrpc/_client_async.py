@@ -7,7 +7,7 @@ from asyncio import CancelledError, current_task
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from urllib.parse import urlencode
 
-from pyqwest import Client as HTTPClient, FullResponse, Headers as HTTPHeaders, Response
+from pyqwest import Client as HTTPClient, Headers as HTTPHeaders, Response
 
 from . import _client_shared
 from ._codec import proto_binary_codec
@@ -25,7 +25,7 @@ from ._protocol import ConnectWireError
 from ._protocol_connect import ConnectClientProtocol, ConnectEnvelopeWriter
 from ._protocol_grpc import GRPCClientProtocol, GRPCWebClientProtocol
 from ._response_metadata import handle_response_headers
-from ._shared import decode_message
+from ._shared import decode_message, message_too_large_error
 from .code import Code
 from .errors import ConnectError
 from .protocol import ProtocolType
@@ -309,6 +309,7 @@ class ConnectClient:
             if self._send_compression:
                 request_data = self._send_compression.compress(request_data)
 
+            content = request_data
             if ctx.http_method == "GET":
                 params = _client_shared.prepare_get_params(
                     self._codec, request_data, request_headers
@@ -316,35 +317,30 @@ class ConnectClient:
                 params_str = urlencode(params)
                 url = f"{url}?{params_str}"
                 request_headers.pop("content-type", None)
-                async with loop.timeout_at(deadline):
-                    resp = await self._http_client.get(url=url, headers=request_headers)
-            else:
-                async with loop.timeout_at(deadline):
-                    resp = await self._http_client.post(
-                        url=url, headers=request_headers, content=request_data
-                    )
-            handle_response_headers(resp.status, resp.headers)
-
-            self._protocol.validate_response(
-                self._codec.name(), resp.status, resp.headers.get("content-type", "")
-            )
-            # Decompression itself is handled by pyqwest, but we validate it
-            # by resolving it.
-            self._protocol.handle_response_compression(
-                resp.headers, self._response_compressions, stream=False
-            )
-
-            if (
-                self._read_max_bytes is not None
-                and len(resp.content) > self._read_max_bytes
+                content = None
+            async with (
+                loop.timeout_at(deadline),
+                self._http_client.stream(
+                    ctx.http_method, url, headers=request_headers, content=content
+                ) as resp,
             ):
-                raise ConnectError(
-                    Code.RESOURCE_EXHAUSTED,
-                    f"message is larger than configured max {self._read_max_bytes}",
+                handle_response_headers(resp.status, resp.headers)
+
+                self._protocol.validate_response(
+                    self._codec.name(),
+                    resp.status,
+                    resp.headers.get("content-type", ""),
                 )
-            if resp.status == 200:
-                return decode_message(self._codec, resp.content, ctx.method.output)
-            raise ConnectWireError.from_response(resp).to_exception()
+                # Decompression itself is handled by pyqwest, but we validate it
+                # by resolving it.
+                self._protocol.handle_response_compression(
+                    resp.headers, self._response_compressions, stream=False
+                )
+
+                body = await _read_body(resp.content, self._read_max_bytes)
+                if resp.status == 200:
+                    return decode_message(self._codec, body, ctx.method.output)
+                raise ConnectWireError.from_body(resp.status, body).to_exception()
         except TimeoutError as e:
             raise ConnectError(Code.DEADLINE_EXCEEDED, "Request timed out") from e
         except ConnectError:
@@ -430,17 +426,9 @@ class ConnectClient:
                                 await loop.checkpoint()
                     reader.handle_response_complete(resp)
                 else:
-                    content = bytearray()
                     async with loop.timeout_at(deadline):
-                        async for chunk in resp.content:
-                            content.extend(chunk)
-                    fres = FullResponse(
-                        status=resp.status,
-                        headers=resp.headers,
-                        content=bytes(content),
-                        trailers=resp.trailers,
-                    )
-                    raise ConnectWireError.from_response(fres).to_exception()
+                        body = await _read_body(resp.content, self._read_max_bytes)
+                    raise ConnectWireError.from_body(resp.status, body).to_exception()
         except TimeoutError as e:
             raise ConnectError(Code.DEADLINE_EXCEEDED, "Request timed out") from e
         except ConnectError:
@@ -457,6 +445,18 @@ class ConnectClient:
                     reader.handle_response_complete(resp, rst_err)
                 raise rst_err from e
             raise _client_shared.map_error(e) from e
+
+
+async def _read_body(
+    content: AsyncIterator[bytes | bytearray | memoryview], read_max_bytes: int | None
+) -> bytearray:
+    """Read a whole response body, failing as soon as it passes read_max_bytes."""
+    body = bytearray()
+    async for chunk in content:
+        body.extend(chunk)
+        if read_max_bytes is not None and len(body) > read_max_bytes:
+            raise message_too_large_error(read_max_bytes)
+    return body
 
 
 def _request_content(

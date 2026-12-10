@@ -218,6 +218,41 @@ def test_stream_request_compression(
     assert (compression.name() if compression else None) == expected
 
 
+@pytest.mark.parametrize(
+    ("protocol", "header_name"),
+    [
+        pytest.param(ConnectServerProtocol(), "connect-accept-encoding", id="connect"),
+        pytest.param(GRPCServerProtocol(), "grpc-accept-encoding", id="grpc"),
+    ],
+)
+def test_stream_accept_compression_multiple_lines(
+    protocol: ServerProtocol, header_name: str
+) -> None:
+    headers = Headers([(header_name, "foo"), (header_name, "gzip")])
+    _, compression = protocol.negotiate_stream_compression(
+        headers, resolve_compressions(None)
+    )
+    assert compression.name() == "gzip"
+
+
+# Only ASGI keeps the lines apart: WSGI servers fold them into one environ value.
+@pytest.mark.anyio
+async def test_unary_accept_compression_multiple_lines() -> None:
+    transport = ASGITransport(HaberdasherASGIApplication(_BlueHaberdasher()))
+    res = await Client(transport).execute(
+        method="POST",
+        url="http://localhost/connectrpc.example.Haberdasher/MakeHat",
+        headers=[
+            ("content-type", "application/json"),
+            ("accept-encoding", "foo"),
+            ("accept-encoding", "gzip"),
+        ],
+        content=b'{"inches": 10}',
+    )
+    assert res.status == 200
+    assert res.headers.get("content-encoding") == "gzip"
+
+
 _empty_compression_requests = [
     pytest.param(
         "POST",

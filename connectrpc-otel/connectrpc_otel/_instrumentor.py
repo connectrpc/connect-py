@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 from functools import partial
 from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast
 
@@ -16,7 +15,7 @@ if TYPE_CHECKING:
     from opentelemetry.metrics import MeterProvider
     from opentelemetry.trace import TracerProvider
 
-_instruments = ("connectrpc>=0.11.0",)
+_instruments = ("connectrpc>=0.13.0",)
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -35,6 +34,13 @@ class ConnectInstrumentor(BaseInstrumentor):
     keyword arguments, which are passed to each interceptor.
     """
 
+    # wrapt can't unregister post-import hooks, so the hooks are registered once and
+    # record the module, patching it only while instrumented.
+    _enabled = False
+    _hooks_registered = False
+    _client_module: ModuleType | None = None
+    _server_module: ModuleType | None = None
+
     def instrumentation_dependencies(self) -> Collection[str]:
         return _instruments
 
@@ -46,40 +52,46 @@ class ConnectInstrumentor(BaseInstrumentor):
             "TracerProvider | None", kwargs.get("tracer_provider")
         )
 
-        register_post_import_hook(self._patch_client, "connectrpc.client")
-        register_post_import_hook(self._patch_server, "connectrpc.server")
+        self._enabled = True
+        if not self._hooks_registered:
+            self._hooks_registered = True
+            register_post_import_hook(self._on_client_import, "connectrpc.client")
+            register_post_import_hook(self._on_server_import, "connectrpc.server")
+            return
+
+        if self._client_module is not None:
+            self._patch_client(self._client_module)
+        if self._server_module is not None:
+            self._patch_server(self._server_module)
 
     def _uninstrument(self, **_kwargs: object) -> None:
-        # TODO: Remove sys.modules check after
-        # https://github.com/open-telemetry/opentelemetry-python-contrib/pull/4321
-        if "connectrpc.client" in sys.modules:
-            unwrap("connectrpc.client.ConnectClient", "__init__")
-            unwrap("connectrpc.client.ConnectClientSync", "__init__")
-        if "connectrpc.server" in sys.modules:
-            unwrap("connectrpc.server.ConnectASGIApplication", "__init__")
-            unwrap("connectrpc.server.ConnectWSGIApplication", "__init__")
+        self._enabled = False
+        if self._client_module is not None:
+            unwrap(self._client_module.ConnectClient, "__init__")
+            unwrap(self._client_module.ConnectClientSync, "__init__")
+        if self._server_module is not None:
+            unwrap(self._server_module.ConnectASGIApplication, "__init__")
+            unwrap(self._server_module.ConnectWSGIApplication, "__init__")
+
+    def _on_client_import(self, module: ModuleType) -> None:
+        self._client_module = module
+        if self._enabled:
+            self._patch_client(module)
+
+    def _on_server_import(self, module: ModuleType) -> None:
+        self._server_module = module
+        if self._enabled:
+            self._patch_server(module)
 
     def _patch_client(self, module: ModuleType) -> None:
-        wrap_function_wrapper(
-            module, "ConnectClient.__init__", partial(self._init_wrapper, client=True)
-        )
-        wrap_function_wrapper(
-            module,
-            "ConnectClientSync.__init__",
-            partial(self._init_wrapper, client=True),
-        )
+        wrapper = partial(self._init_wrapper, client=True)
+        wrap_function_wrapper(module.ConnectClient, "__init__", wrapper)
+        wrap_function_wrapper(module.ConnectClientSync, "__init__", wrapper)
 
     def _patch_server(self, module: ModuleType) -> None:
-        wrap_function_wrapper(
-            module,
-            "ConnectASGIApplication.__init__",
-            partial(self._init_wrapper, client=False),
-        )
-        wrap_function_wrapper(
-            module,
-            "ConnectWSGIApplication.__init__",
-            partial(self._init_wrapper, client=False),
-        )
+        wrapper = partial(self._init_wrapper, client=False)
+        wrap_function_wrapper(module.ConnectASGIApplication, "__init__", wrapper)
+        wrap_function_wrapper(module.ConnectWSGIApplication, "__init__", wrapper)
 
     def _init_wrapper(
         self,

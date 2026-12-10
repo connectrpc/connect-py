@@ -1,19 +1,24 @@
 from __future__ import annotations
 
 import time
-from contextlib import AbstractContextManager, contextmanager
 from typing import TYPE_CHECKING, TypeAlias, TypeVar, cast
 
+from connectrpc.code import Code
 from connectrpc.errors import ConnectError
+from connectrpc.method import StreamType
+from opentelemetry.context import attach, detach
 from opentelemetry.metrics import MeterProvider, get_meter_provider
 from opentelemetry.propagate import get_global_textmap
 from opentelemetry.propagators.textmap import Setter, TextMapPropagator, default_setter
 from opentelemetry.trace import (
     Span,
     SpanKind,
+    Status,
+    StatusCode,
     TracerProvider,
     get_current_span,
     get_tracer_provider,
+    set_span_in_context,
 )
 from opentelemetry.util.types import AttributeValue
 
@@ -23,8 +28,8 @@ from ._semconv import (
     ERROR_TYPE,
     RPC_CLIENT_CALL_DURATION,
     RPC_METHOD,
-    RPC_RESPONSE_STATUS_CODE,
     RPC_SERVER_CALL_DURATION,
+    RPC_STATUS_CODE,
     RPC_SYSTEM_NAME,
     SERVER_ADDRESS,
     SERVER_PORT,
@@ -33,14 +38,31 @@ from ._semconv import (
 from ._version import __version__
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, MutableMapping
+    import contextvars
+    from collections.abc import MutableMapping
 
     from connectrpc.request import RequestContext
+    from opentelemetry.context import Context
 
 REQ = TypeVar("REQ")
 RES = TypeVar("RES")
 
-Token: TypeAlias = tuple[AbstractContextManager, Span, float, dict[str, AttributeValue]]
+Token: TypeAlias = tuple[
+    Span, "contextvars.Token[Context] | None", float, dict[str, AttributeValue]
+]
+
+# Codes that mark server spans as errors, from
+# https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/rpc/connect-rpc.md#server
+_SERVER_ERROR_CODES = frozenset(
+    (
+        Code.UNKNOWN,
+        Code.DEADLINE_EXCEEDED,
+        Code.UNIMPLEMENTED,
+        Code.INTERNAL,
+        Code.UNAVAILABLE,
+        Code.DATA_LOSS,
+    )
+)
 
 # Workaround bad typing
 _DEFAULT_TEXTMAP_SETTER = cast("Setter[MutableMapping[str, str]]", default_setter)
@@ -117,9 +139,21 @@ class OpenTelemetryInterceptor:
             if port is not None:
                 shared_attrs[SERVER_PORT] = port
 
-        cm = self._start_span(ctx, rpc_method, shared_attrs)
-        span = cm.__enter__()
-        return cm, span, start_time, shared_attrs
+        span = self._start_span(ctx, rpc_method, shared_attrs)
+        span_ctx = set_span_in_context(span)
+        if self._client:
+            self._propagator.inject(
+                ctx.request_headers, context=span_ctx, setter=_DEFAULT_TEXTMAP_SETTER
+            )
+        context_token = None
+        # The caller handles a streamed response between messages, possibly in
+        # another task, so the client span isn't made current for it.
+        if not self._client or ctx.method.stream_type in (
+            StreamType.UNARY,
+            StreamType.CLIENT_STREAM,
+        ):
+            context_token = attach(span_ctx)
+        return span, context_token, start_time, shared_attrs
 
     async def on_end(
         self, token: Token, ctx: RequestContext, error: Exception | None
@@ -129,28 +163,30 @@ class OpenTelemetryInterceptor:
     def on_end_sync(
         self, token: Token, _ctx: RequestContext, error: Exception | None
     ) -> None:
-        cm, span, start_time, shared_attrs = token
+        span, context_token, start_time, shared_attrs = token
         end_time = time.perf_counter()
-        error_attrs = self._get_error_attributes(error)
-        if error_attrs:
-            span.set_attributes(error_attrs)
+        status_attrs = _status_attributes(error)
+        span.set_attributes(status_attrs)
         # Won't use shared_attrs anymore, no need to copy.
         metric_attrs = shared_attrs
-        if error_attrs:
-            metric_attrs.update(error_attrs)
+        metric_attrs.update(status_attrs)
         self._call_duration.record(end_time - start_time, metric_attrs)
         if error:
-            cm.__exit__(type(error), error, error.__traceback__)
-        else:
-            cm.__exit__(None, None, None)
+            span.record_exception(error)
+            if self._client or _error_code(error) in _SERVER_ERROR_CODES:
+                span.set_status(
+                    Status(StatusCode.ERROR, f"{type(error).__name__}: {error}")
+                )
+        span.end()
+        if context_token is not None:
+            detach(context_token)
 
-    @contextmanager
     def _start_span(
         self,
         ctx: RequestContext,
         span_name: str,
         shared_attrs: dict[str, AttributeValue],
-    ) -> Iterator[Span]:
+    ) -> Span:
         parent_otel_ctx = None
         if self._client:
             span_kind = SpanKind.CLIENT
@@ -169,27 +205,29 @@ class OpenTelemetryInterceptor:
             if port is not None:
                 attrs[CLIENT_PORT] = port
 
-        with self._tracer.start_as_current_span(
+        return self._tracer.start_span(
             span_name, kind=span_kind, attributes=attrs, context=parent_otel_ctx
-        ) as span:
-            if self._client:
-                self._propagator.inject(
-                    ctx.request_headers, setter=_DEFAULT_TEXTMAP_SETTER
-                )
-            yield span
+        )
 
-    def _get_error_attributes(
-        self, error: Exception | None
-    ) -> dict[str, AttributeValue] | None:
-        if not error:
-            return None
 
-        return {
-            ERROR_TYPE: type(error).__qualname__,
-            RPC_RESPONSE_STATUS_CODE: error.code.value
-            if isinstance(error, ConnectError)
-            else "unknown",
-        }
+def _status_attributes(error: Exception | None) -> dict[str, AttributeValue]:
+    """Return the status attributes of an RPC, which succeeded if error is None.
+
+    Codes are upper case, such as DEADLINE_EXCEEDED, matching otelconnect-go.
+    """
+    if error is None:
+        return {RPC_STATUS_CODE: "OK"}
+    code = _error_code(error).name
+    return {RPC_STATUS_CODE: code, ERROR_TYPE: code}
+
+
+def _error_code(error: Exception) -> Code:
+    """Return the code of an RPC that ended with error.
+
+    An exception other than [ConnectError][connectrpc.errors.ConnectError] is
+    sent to clients as UNKNOWN, so it is recorded that way.
+    """
+    return error.code if isinstance(error, ConnectError) else Code.UNKNOWN
 
 
 def _split_address(address: str) -> tuple[str, int | None]:

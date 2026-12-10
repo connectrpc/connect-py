@@ -42,6 +42,7 @@ dependencies = [
   # the latest. This does introduce a possibility of incompatibilities, but there is no
   # alternative, and in practice, the APIs we use have been stable for a long time.
   "opentelemetry-instrumentation>=0.60b1",
+  "wrapt>=1.14.1",
 ]
 
 [project.urls]
@@ -79,7 +80,6 @@ test = [
   "opentelemetry-sdk>=1.39.1",
   "pyqwest>=0.14.0",
   "pytest==9.2.0",
-  "pytest-timeout==2.5.0",
   "trio==0.35.0",
 ]
 

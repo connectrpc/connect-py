@@ -162,9 +162,7 @@ class ConnectServerProtocol:
             headers.get(CONNECT_STREAMING_HEADER_COMPRESSION) or "identity"
         )
         req_compression = compressions.get(req_compression_name)
-        accept_compression = headers.get(
-            CONNECT_STREAMING_HEADER_ACCEPT_COMPRESSION, ""
-        )
+        accept_compression = headers.getall(CONNECT_STREAMING_HEADER_ACCEPT_COMPRESSION)
         resp_compression = negotiate_compression(accept_compression, compressions)
         return req_compression, resp_compression
 

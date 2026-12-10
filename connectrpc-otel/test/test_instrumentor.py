@@ -221,3 +221,70 @@ def test_entrypoint_auto_instruments() -> None:
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# Needs a fresh interpreter so connectrpc is first imported after the
+# instrument/uninstrument cycle.
+def test_instrument_cycle_before_import() -> None:
+    script = textwrap.dedent("""
+        import sys
+
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+
+        from connectrpc_otel import ConnectInstrumentor
+
+        assert "connectrpc.client" not in sys.modules
+        assert "connectrpc.server" not in sys.modules
+
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+
+        instrumentor = ConnectInstrumentor()
+        instrumentor.instrument(tracer_provider=provider)
+        instrumentor.uninstrument()
+        instrumentor.instrument(tracer_provider=provider)
+
+        from example.gen.connectrpc.eliza.v1.eliza_connect import (
+            ElizaServiceClientSync,
+            ElizaServiceSync,
+            ElizaServiceWSGIApplication,
+        )
+        from example.gen.connectrpc.eliza.v1.eliza_pb import SayRequest, SayResponse
+        from pyqwest import SyncClient
+        from pyqwest.testing import WSGITransport
+
+
+        class ElizaServiceTestSync(ElizaServiceSync):
+            def say(self, request: SayRequest, ctx: object) -> SayResponse:
+                return SayResponse(sentence="Hello")
+
+
+        def send_request() -> None:
+            app = ElizaServiceWSGIApplication(ElizaServiceTestSync())
+            client = ElizaServiceClientSync(
+                "http://localhost",
+                http_client=SyncClient(transport=WSGITransport(app)),
+            )
+            client.say(SayRequest(sentence="Hi"))
+
+
+        send_request()
+        kinds = sorted(s.kind.name for s in exporter.get_finished_spans())
+        assert kinds == ["CLIENT", "SERVER"], kinds
+
+        instrumentor.uninstrument()
+        exporter.clear()
+        send_request()
+        spans = exporter.get_finished_spans()
+        assert spans == (), [s.kind for s in spans]
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", script], check=False, capture_output=True, text=True
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -92,7 +92,6 @@ test = [
   "brotli==1.2.1",
   "protobuf>=5.28",
   "pytest==9.2.0",
-  "pytest-timeout==2.5.0",
   "trio==0.35.0",
   "zstandard==0.25.0",
 ]
@@ -113,7 +112,6 @@ markers = [
 ]
 strict = true
 testpaths = ["test"]
-timeout = 1800  # 30 min
 
 [tool.ruff]
 # Don't run ruff on generated code from external plugins.

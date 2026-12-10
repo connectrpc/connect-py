@@ -101,7 +101,7 @@ class GRPCServerProtocol:
     ) -> tuple[Compression | None, Compression]:
         req_compression_name = headers.get(GRPC_HEADER_COMPRESSION) or "identity"
         req_compression = compressions.get(req_compression_name)
-        accept_compression = headers.get(GRPC_HEADER_ACCEPT_COMPRESSION, "")
+        accept_compression = headers.getall(GRPC_HEADER_ACCEPT_COMPRESSION)
         resp_compression = negotiate_compression(accept_compression, compressions)
         return req_compression, resp_compression
 
@@ -434,7 +434,12 @@ class GRPCWebEnvelopeReader(GRPCEnvelopeReader):
             if not line:
                 continue
             key, value = line.split(b":", 1)
-            self._trailers.add(key.decode().strip(), value.decode().strip())
+            try:
+                self._trailers.add(key.decode().strip(), value.decode().strip())
+            except UnicodeDecodeError as e:
+                raise ConnectError(
+                    Code.INTERNAL, "protocol error: trailers are not valid UTF-8"
+                ) from e
         return True
 
     def get_response_trailers(
