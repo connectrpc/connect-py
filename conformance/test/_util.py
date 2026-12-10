@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from coverage import Coverage
 
-VERSION_CONFORMANCE = "14f033940dd77023e836bbdbc54c41c28dab4788"
+VERSION_CONFORMANCE = "v1.0.8"
 
 
 async def create_standard_streams():
