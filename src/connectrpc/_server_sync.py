@@ -52,7 +52,7 @@ from ._server_shared import (
     method_url,
     parse_query,
 )
-from ._shared import decode_message, decompress
+from ._shared import decode_message, decompress, message_too_large_error, read_capped
 from .code import Code
 from .errors import ConnectError
 from .request import Headers, RequestContext
@@ -617,26 +617,12 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
                     self._read_max_bytes is not None
                     and content_length > self._read_max_bytes
                 ):
-                    raise ConnectError(
-                        Code.RESOURCE_EXHAUSTED,
-                        f"message is larger than configured max {self._read_max_bytes}",
-                    )
-                req_body = _read_body_with_content_length(request_body, content_length)
+                    raise message_too_large_error(self._read_max_bytes)
+                req_body: bytes | bytearray = _read_body_with_content_length(
+                    request_body, content_length
+                )
             else:
-                chunks: list[bytes] = []
-                read_bytes = 0
-                for chunk in _read_body(request_body):
-                    read_bytes += len(chunk)
-                    if (
-                        self._read_max_bytes is not None
-                        and read_bytes > self._read_max_bytes
-                    ):
-                        raise ConnectError(
-                            Code.RESOURCE_EXHAUSTED,
-                            f"message is larger than configured max {self._read_max_bytes}",
-                        )
-                    chunks.append(chunk)
-                req_body = b"".join(chunks)
+                req_body = read_capped(_read_body(request_body), self._read_max_bytes)
 
             # Handle compression if specified
             compression_name = environ.get("HTTP_CONTENT_ENCODING") or "identity"
