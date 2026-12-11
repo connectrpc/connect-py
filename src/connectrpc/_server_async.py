@@ -57,7 +57,7 @@ from ._server_websocket import (
     resolve_allowed_origins,
     upgrade_websocket,
 )
-from ._shared import DecodeError, decode_message, decompress
+from ._shared import DecodeError, decode_message, decompress, read_capped_async
 from .code import Code
 from .errors import ConnectError
 from .request import Headers, RequestContext
@@ -802,23 +802,12 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
     ) -> _REQ:
         """Handle POST request with body."""
         # Get request body
-        chunks: list[bytes] = []
-        read_bytes = 0
         # Close the generator explicitly if the limit is exceeded. trio warns
         # about unfinished async generators left to the garbage collector.
         async with contextlib.aclosing(_read_body(receive)) as body:
-            async for chunk in body:
-                read_bytes += len(chunk)
-                if (
-                    self._read_max_bytes is not None
-                    and read_bytes > self._read_max_bytes
-                ):
-                    raise ConnectError(
-                        Code.RESOURCE_EXHAUSTED,
-                        f"message is larger than configured max {self._read_max_bytes}",
-                    )
-                chunks.append(chunk)
-        req_body = b"".join(chunks)
+            req_body: bytes | bytearray = await read_capped_async(
+                body, self._read_max_bytes
+            )
 
         # Handle compression if specified
         compression_name = headers.get("content-encoding") or "identity"

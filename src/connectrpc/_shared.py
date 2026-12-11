@@ -6,6 +6,8 @@ from .code import Code
 from .errors import ConnectError
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterable, Iterable
+
     from ._codec import Codec
     from .compression import Compression
 
@@ -15,6 +17,30 @@ _T = TypeVar("_T")
 def message_too_large_error(read_max_bytes: int) -> ConnectError:
     msg = f"message is larger than configured max {read_max_bytes}"
     return ConnectError(Code.RESOURCE_EXHAUSTED, msg)
+
+
+def read_capped(
+    chunks: Iterable[bytes | bytearray | memoryview], read_max_bytes: int | None
+) -> bytearray:
+    """Read a whole body, failing as soon as it passes read_max_bytes."""
+    body = bytearray()
+    for chunk in chunks:
+        body.extend(chunk)
+        if read_max_bytes is not None and len(body) > read_max_bytes:
+            raise message_too_large_error(read_max_bytes)
+    return body
+
+
+async def read_capped_async(
+    chunks: AsyncIterable[bytes | bytearray | memoryview], read_max_bytes: int | None
+) -> bytearray:
+    """Read a whole body, failing as soon as it passes read_max_bytes."""
+    body = bytearray()
+    async for chunk in chunks:
+        body.extend(chunk)
+        if read_max_bytes is not None and len(body) > read_max_bytes:
+            raise message_too_large_error(read_max_bytes)
+    return body
 
 
 def decompress(
