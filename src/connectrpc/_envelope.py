@@ -28,8 +28,8 @@ class EnvelopeReader(Generic[_RES]):
     _next_message_length: int | None
     _flags_mask = 0b01
 
-    # Invalid flags and truncated frames are bad requests on the server and
-    # internal errors on the client.
+    # Invalid flags are bad requests on the server and internal errors on the
+    # client.
     _protocol_error_code = Code.INVALID_ARGUMENT
 
     def __init__(
@@ -123,13 +123,12 @@ class EnvelopeReader(Generic[_RES]):
             return
         if self._next_message_length is not None:
             raise ConnectError(
-                self._protocol_error_code,
+                Code.INTERNAL,
                 f"protocol error: promised {self._next_message_length} bytes in enveloped message, got {len(self._buffer) - 5} bytes",
             )
         if self._buffer:
             raise ConnectError(
-                self._protocol_error_code,
-                "protocol error: incomplete envelope: unexpected EOF",
+                Code.INTERNAL, "protocol error: incomplete envelope: unexpected EOF"
             )
 
     def handle_end_message(
