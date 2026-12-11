@@ -420,9 +420,9 @@ class ConnectClient:
                                 except StopAsyncIteration:
                                     break
                                 except Exception:
-                                    # The server's result is complete, so failing to
-                                    # read past it, such as on a reset connection,
-                                    # doesn't change the outcome.
+                                    # Check if the server's result has already completed.
+                                    # We treat a request as a success if the server completed,
+                                    # even if the connection resets after.
                                     if reader.ended:
                                         break
                                     raise

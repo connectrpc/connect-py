@@ -408,9 +408,9 @@ class ConnectClientSync:
                             stream_error = e
                             raise
                         except Exception:
-                            # The server's result is complete, so failing to read
-                            # past it, such as on a reset connection, doesn't
-                            # change the outcome.
+                            # Check if the server's result has already completed.
+                            # We treat a request as a success if the server completed,
+                            # even if the connection resets after.
                             if not reader.ended:
                                 raise
                         # For sync, we rely on the HTTP client to handle timeout, but
