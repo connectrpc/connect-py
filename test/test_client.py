@@ -494,6 +494,151 @@ def test_oversized_body_sync(method: str, status: int, content_type: str) -> Non
     assert transport.chunks_read == 2
 
 
+def _end_stream_envelope(flags: int, payload: bytes) -> bytes:
+    return bytes([flags]) + len(payload).to_bytes(4, "big") + payload
+
+
+_hat_envelope = _end_stream_envelope(0, Hat(size=10).to_binary())
+
+# (protocol, content type, body before the read error, expected code or None for
+# the Hat)
+_read_error_cases = [
+    pytest.param(
+        ProtocolType.CONNECT,
+        "application/connect+proto",
+        _hat_envelope + _end_stream_envelope(0b10, b"{}"),
+        None,
+        id="connect ok",
+    ),
+    pytest.param(
+        ProtocolType.CONNECT,
+        "application/connect+proto",
+        _end_stream_envelope(
+            0b10, b'{"error": {"code": "not_found", "message": "no hat"}}'
+        ),
+        Code.NOT_FOUND,
+        id="connect error",
+    ),
+    pytest.param(
+        ProtocolType.GRPC_WEB,
+        "application/grpc-web+proto",
+        _hat_envelope + _end_stream_envelope(0x80, b"grpc-status: 0\r\n"),
+        None,
+        id="grpc-web ok",
+    ),
+    pytest.param(
+        ProtocolType.GRPC_WEB,
+        "application/grpc-web+proto",
+        _end_stream_envelope(0x80, b"grpc-status: 5\r\ngrpc-message: no hat\r\n"),
+        Code.NOT_FOUND,
+        id="grpc-web error",
+    ),
+    pytest.param(
+        ProtocolType.CONNECT,
+        "application/connect+proto",
+        _hat_envelope,
+        Code.UNAVAILABLE,
+        id="connect before end",
+    ),
+    pytest.param(
+        ProtocolType.GRPC_WEB,
+        "application/grpc-web+proto",
+        _hat_envelope,
+        Code.UNAVAILABLE,
+        id="grpc-web before end",
+    ),
+]
+
+
+class _ReadErrorTransport(Transport):
+    def __init__(self, content_type: str, body: bytes) -> None:
+        self._content_type = content_type
+        self._body = body
+
+    async def _content(self) -> AsyncIterator[bytes]:
+        yield self._body
+        msg = "connection reset"
+        raise ReadError(msg)
+
+    async def execute(self, request: Request) -> Response:
+        del request
+        return Response(
+            status=200,
+            headers=HTTPHeaders([("content-type", self._content_type)]),
+            content=self._content(),
+        )
+
+
+class _ReadErrorSyncTransport(SyncTransport):
+    def __init__(self, content_type: str, body: bytes) -> None:
+        self._content_type = content_type
+        self._body = body
+
+    def _content(self) -> Iterator[bytes]:
+        yield self._body
+        msg = "connection reset"
+        raise ReadError(msg)
+
+    def execute_sync(self, request: SyncRequest) -> SyncResponse:
+        del request
+        return SyncResponse(
+            status=200,
+            headers=HTTPHeaders([("content-type", self._content_type)]),
+            content=self._content(),
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("protocol", "content_type", "body", "code"), _read_error_cases
+)
+async def test_read_error_after_body_async(
+    protocol: ProtocolType, content_type: str, body: bytes, code: Code | None
+) -> None:
+    """A read error after the end of the stream leaves the server's result."""
+    async with HaberdasherClient(
+        "http://localhost",
+        protocol=protocol,
+        http_client=Client(_ReadErrorTransport(content_type, body)),
+    ) as client:
+        if code is None:
+            assert [hat async for hat in client.make_various_hats(_sizes())] == [
+                Hat(size=10)
+            ]
+            return
+        with pytest.raises(ConnectError) as exc_info:
+            async for _ in client.make_various_hats(_sizes()):
+                pass
+        assert exc_info.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("protocol", "content_type", "body", "code"), _read_error_cases
+)
+def test_read_error_after_body_sync(
+    protocol: ProtocolType, content_type: str, body: bytes, code: Code | None
+) -> None:
+    """A read error after the end of the stream leaves the server's result."""
+    with HaberdasherClientSync(
+        "http://localhost",
+        protocol=protocol,
+        http_client=SyncClient(_ReadErrorSyncTransport(content_type, body)),
+    ) as client:
+        if code is None:
+            assert list(client.make_various_hats(iter([Size(inches=10)]))) == [
+                Hat(size=10)
+            ]
+            return
+        with pytest.raises(ConnectError) as exc_info:
+            for _ in client.make_various_hats(iter([Size(inches=10)])):
+                pass
+        assert exc_info.value.code == code
+
+
+async def _sizes() -> AsyncIterator[Size]:
+    yield Size(inches=10)
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("method", ["client_stream", "bidi_stream"])
 async def test_request_stream_closed_when_call_ends(method: str) -> None:

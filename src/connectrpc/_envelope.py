@@ -48,6 +48,11 @@ class EnvelopeReader(Generic[_RES]):
         self._next_message_length = None
         self._ended = False
 
+    @property
+    def ended(self) -> bool:
+        """Whether the end of the stream has been read."""
+        return self._ended
+
     def feed(self, data: bytes | memoryview | bytearray) -> Iterator[_RES]:
         self._buffer.extend(data)
         return self._read_messages()

@@ -419,6 +419,13 @@ class ConnectClient:
                                     chunk = await anext(it)
                                 except StopAsyncIteration:
                                     break
+                                except Exception:
+                                    # Check if the server's result has already completed.
+                                    # We treat a request as a success if the server completed,
+                                    # even if the connection resets after.
+                                    if reader.ended:
+                                        break
+                                    raise
                             for message in reader.feed(bytes(chunk)):
                                 yield message
                                 # Check for cancellation each message. While this seems heavyweight,
