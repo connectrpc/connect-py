@@ -136,6 +136,9 @@ class EnvelopeReader(Generic[_RES]):
                 Code.INTERNAL, "protocol error: incomplete envelope: unexpected EOF"
             )
 
+    response_trailers: Headers | None = None
+    """Where trailers received by a client are recorded, if anywhere."""
+
     def handle_end_message(
         self, _prefix_byte: int, _message_data: bytes | bytearray, /
     ) -> bool:

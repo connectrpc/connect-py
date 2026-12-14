@@ -333,7 +333,7 @@ class ConnectEnvelopeReader(EnvelopeReader[RES]):
         end_stream_message: dict = json.loads(message_data)
         metadata = end_stream_message.get("metadata")
         if metadata:
-            handle_response_trailers(metadata)
+            handle_response_trailers(metadata, self.response_trailers)
         error = end_stream_message.get("error")
         if error:
             # Most likely a bug in the protocol, handling of unknown code is different for unary
