@@ -198,6 +198,30 @@ def app(
             raise ValueError(msg)
 
 
+# Recommended boundaries for the RPC call duration histograms, from
+# https://github.com/open-telemetry/semantic-conventions/blob/v1.46.0/docs/rpc/rpc-metrics.md
+DURATION_BUCKETS = (
+    0.0001,
+    0.00025,
+    0.0005,
+    0.001,
+    0.0025,
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1,
+    2.5,
+    5,
+    10,
+    30,
+    60,
+)
+
+
 def get_metric_data(metric_reader: InMemoryMetricReader) -> list[Metric]:
     metrics: list[Metric] = []
     data = metric_reader.get_metrics_data()
@@ -268,6 +292,7 @@ async def test_basic(
     assert len(client_histogram.data_points) == 1
     assert client_histogram.data_points[0].count == 1
     assert client_histogram.data_points[0].sum > 0
+    assert client_histogram.data_points[0].explicit_bounds == DURATION_BUCKETS
     assert client_histogram.data_points[0].attributes == {
         "rpc.system.name": "connectrpc",
         "rpc.method": "connectrpc.eliza.v1.ElizaService/Say",
@@ -287,6 +312,7 @@ async def test_basic(
     assert len(server_histogram.data_points) == 1
     assert server_histogram.data_points[0].count == 1
     assert server_histogram.data_points[0].sum > 0
+    assert server_histogram.data_points[0].explicit_bounds == DURATION_BUCKETS
     assert server_histogram.data_points[0].attributes == {
         "rpc.system.name": "connectrpc",
         "rpc.method": "connectrpc.eliza.v1.ElizaService/Say",
