@@ -48,12 +48,33 @@ if TYPE_CHECKING:
     )
 
 
+# Headers and trailers every test interceptor records on spans.
+TRACED_METADATA = {
+    "trace_request_headers": ["X-Req"],
+    "trace_response_headers": ["x-res"],
+    "trace_response_trailers": ["x-trl"],
+}
+
+TRACED_METADATA_ATTRIBUTES = {
+    "rpc.request.header.x-req": ("req",),
+    "rpc.response.header.x-res": ("res",),
+    "rpc.response.trailer.x-trl": ("trl-1", "trl-2"),
+}
+
+
+def _set_response_metadata(ctx: RequestContext) -> None:
+    ctx.response_headers["x-res"] = "res"
+    ctx.response_trailers.add("x-trl", "trl-1")
+    ctx.response_trailers.add("x-trl", "trl-2")
+
+
 class ElizaServiceTest(ElizaService):
     def __init__(self, traceparents: list[str | None]) -> None:
         self._traceparents = traceparents
 
     async def say(self, request: SayRequest, ctx: RequestContext) -> SayResponse:
         self._traceparents.append(ctx.request_headers.get("traceparent"))
+        _set_response_metadata(ctx)
         if request.sentence == "connect error":
             raise ConnectError(Code.FAILED_PRECONDITION, "connect error")
         if request.sentence == "unknown error":
@@ -62,8 +83,9 @@ class ElizaServiceTest(ElizaService):
         return SayResponse(sentence="Hello")
 
     async def introduce(
-        self, request: IntroduceRequest, _ctx: RequestContext
+        self, request: IntroduceRequest, ctx: RequestContext
     ) -> AsyncIterator[IntroduceResponse]:
+        _set_response_metadata(ctx)
         for _ in range(2):
             yield IntroduceResponse(sentence=f"Hello {request.name}")
 
@@ -74,6 +96,7 @@ class ElizaServiceTestSync(ElizaServiceSync):
 
     def say(self, request: SayRequest, ctx: RequestContext) -> SayResponse:
         self._traceparents.append(ctx.request_headers.get("traceparent"))
+        _set_response_metadata(ctx)
         if request.sentence == "connect error":
             raise ConnectError(Code.FAILED_PRECONDITION, "connect error")
         if request.sentence == "unknown error":
@@ -82,8 +105,9 @@ class ElizaServiceTestSync(ElizaServiceSync):
         return SayResponse(sentence="Hello")
 
     def introduce(
-        self, request: IntroduceRequest, _ctx: RequestContext
+        self, request: IntroduceRequest, ctx: RequestContext
     ) -> Iterator[IntroduceResponse]:
+        _set_response_metadata(ctx)
         for _ in range(2):
             yield IntroduceResponse(sentence=f"Hello {request.name}")
 
@@ -104,7 +128,9 @@ def app_async(
         ElizaServiceTest(traceparents),
         interceptors=[
             OpenTelemetryInterceptor(
-                tracer_provider=tracer_provider, meter_provider=meter_provider
+                tracer_provider=tracer_provider,
+                meter_provider=meter_provider,
+                **TRACED_METADATA,
             )
         ],
     )
@@ -125,6 +151,7 @@ def client_async(
                 tracer_provider=tracer_provider,
                 meter_provider=meter_provider,
                 client=True,
+                **TRACED_METADATA,
             )
         ],
     )
@@ -140,7 +167,9 @@ def app_sync(
         ElizaServiceTestSync(traceparents),
         interceptors=[
             OpenTelemetryInterceptor(
-                tracer_provider=tracer_provider, meter_provider=meter_provider
+                tracer_provider=tracer_provider,
+                meter_provider=meter_provider,
+                **TRACED_METADATA,
             )
         ],
     )
@@ -161,6 +190,7 @@ def client_sync(
                 tracer_provider=tracer_provider,
                 meter_provider=meter_provider,
                 client=True,
+                **TRACED_METADATA,
             )
         ],
     )
@@ -219,9 +249,11 @@ async def test_basic(
     traceparents: list[str | None],
 ) -> None:
     if isinstance(client, ElizaServiceClient):
-        await client.say(SayRequest(sentence="Hi"))
+        await client.say(SayRequest(sentence="Hi"), headers={"x-req": "req"})
     else:
-        await anyio.to_thread.run_sync(client.say, SayRequest(sentence="Hi"))
+        await anyio.to_thread.run_sync(
+            lambda: client.say(SayRequest(sentence="Hi"), headers={"x-req": "req"})
+        )
 
     spans = span_exporter.get_finished_spans()
     assert len(spans) == 2
@@ -250,6 +282,8 @@ async def test_basic(
         assert "error.type" not in attrs
         assert attrs["server.address"] == "localhost"
         assert attrs["server.port"] == 80
+        for key, value in TRACED_METADATA_ATTRIBUTES.items():
+            assert attrs[key] == value
 
     server_attrs = spans[0].attributes
     assert server_attrs is not None
@@ -305,17 +339,25 @@ async def test_server_stream(
         return get_current_span().get_span_context().is_valid
 
     request = IntroduceRequest(name="Bob")
+    headers = {"x-req": "req"}
     if isinstance(client, ElizaServiceClient):
-        current = [is_current() async for _ in client.introduce(request)]
+        current = [
+            is_current() async for _ in client.introduce(request, headers=headers)
+        ]
     else:
         current = await anyio.to_thread.run_sync(
-            lambda: [is_current() for _ in client.introduce(request)]
+            lambda: [is_current() for _ in client.introduce(request, headers=headers)]
         )
 
     # The client span isn't current while the caller handles messages.
     assert current == [False, False]
     spans = span_exporter.get_finished_spans()
     assert [s.kind for s in spans] == [SpanKind.SERVER, SpanKind.CLIENT]
+    for span in spans:
+        attrs = span.attributes
+        assert attrs is not None
+        for key, value in TRACED_METADATA_ATTRIBUTES.items():
+            assert attrs[key] == value
     server_parent_context = spans[0].parent
     assert server_parent_context is not None
     assert server_parent_context.span_id == spans[1].context.span_id

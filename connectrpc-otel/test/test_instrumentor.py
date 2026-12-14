@@ -34,13 +34,20 @@ if TYPE_CHECKING:
     )
 
 
+def _set_response_metadata(ctx: RequestContext) -> None:
+    ctx.response_headers["x-res"] = "res"
+    ctx.response_trailers["x-trl"] = "trl"
+
+
 class ElizaServiceTest(ElizaService):
-    async def say(self, _request: SayRequest, _ctx: RequestContext) -> SayResponse:
+    async def say(self, _request: SayRequest, ctx: RequestContext) -> SayResponse:
+        _set_response_metadata(ctx)
         return SayResponse(sentence="Hello")
 
 
 class ElizaServiceTestSync(ElizaServiceSync):
-    def say(self, request: SayRequest, _ctx: RequestContext) -> SayResponse:
+    def say(self, request: SayRequest, ctx: RequestContext) -> SayResponse:
+        _set_response_metadata(ctx)
         if request.sentence == "connect error":
             raise ConnectError(Code.FAILED_PRECONDITION, "connect error")
         if request.sentence == "unknown error":
@@ -67,18 +74,22 @@ async def test_instruments(
         client = ElizaServiceClient(
             "http://localhost", http_client=Client(transport=ASGITransport(app))
         )
-        await client.say(SayRequest(sentence="Hi"))
+        await client.say(SayRequest(sentence="Hi"), headers={"x-req": "req"})
 
     def send_request_sync() -> None:
         app = ElizaServiceWSGIApplication(ElizaServiceTestSync())
         client = ElizaServiceClientSync(
             "http://localhost", http_client=SyncClient(transport=WSGITransport(app))
         )
-        client.say(SayRequest(sentence="Hi"))
+        client.say(SayRequest(sentence="Hi"), headers={"x-req": "req"})
 
     instrumentor = ConnectInstrumentor()
     instrumentor.instrument(
-        tracer_provider=tracer_provider, meter_provider=meter_provider
+        tracer_provider=tracer_provider,
+        meter_provider=meter_provider,
+        trace_request_headers=["x-req"],
+        trace_response_headers=["x-res"],
+        trace_response_trailers=["x-trl"],
     )
 
     match client_type:
@@ -91,6 +102,12 @@ async def test_instruments(
     assert len(spans) == 2
     assert spans[0].kind == SpanKind.SERVER
     assert spans[1].kind == SpanKind.CLIENT
+    for span in spans:
+        attrs = span.attributes
+        assert attrs is not None
+        assert attrs["rpc.request.header.x-req"] == ("req",)
+        assert attrs["rpc.response.header.x-res"] == ("res",)
+        assert attrs["rpc.response.trailer.x-trl"] == ("trl",)
     metrics_data = metric_reader.get_metrics_data()
     assert metrics_data is not None
     assert len(metrics_data.resource_metrics) > 0

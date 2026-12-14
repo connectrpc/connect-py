@@ -8,7 +8,7 @@ from opentelemetry.instrumentation.utils import unwrap
 from wrapt import register_post_import_hook, wrap_function_wrapper
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable, Collection, Iterable
     from types import ModuleType
 
     from connectrpc.interceptor import Interceptor, InterceptorSync
@@ -30,8 +30,10 @@ class ConnectInstrumentor(BaseInstrumentor):
     as an `opentelemetry_instrumentor` entry point, so `opentelemetry-instrument`
     enables it automatically.
 
-    `instrument()` accepts optional `tracer_provider` and `meter_provider`
-    keyword arguments, which are passed to each interceptor.
+    `instrument()` accepts optional `tracer_provider`, `meter_provider`,
+    `trace_request_headers`, `trace_response_headers`, and
+    `trace_response_trailers` keyword arguments, which are passed to each
+    interceptor.
     """
 
     # wrapt can't unregister post-import hooks, so the hooks are registered once and
@@ -51,6 +53,15 @@ class ConnectInstrumentor(BaseInstrumentor):
         self._tracer_provider = cast(
             "TracerProvider | None", kwargs.get("tracer_provider")
         )
+        self._traced_metadata = {
+            key: cast("Iterable[str]", kwargs[key])
+            for key in (
+                "trace_request_headers",
+                "trace_response_headers",
+                "trace_response_trailers",
+            )
+            if key in kwargs
+        }
 
         self._enabled = True
         if not self._hooks_registered:
@@ -121,6 +132,7 @@ class ConnectInstrumentor(BaseInstrumentor):
                 tracer_provider=self._tracer_provider,
                 meter_provider=self._meter_provider,
                 client=client,
+                **self._traced_metadata,
             ),
         )
 
