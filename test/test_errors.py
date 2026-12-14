@@ -184,6 +184,30 @@ _http_errors = [
         id="connect error without message",
     ),
     pytest.param(
+        400,
+        b'{"code": "bad_thing", "message": "Bad parameter"}',
+        {"content-type": "application/json"},
+        Code.INTERNAL,
+        "Bad parameter",
+        id="connect error unrecognized code",
+    ),
+    pytest.param(
+        404,
+        b'{"code": 5, "message": "Not found"}',
+        {"content-type": "application/json"},
+        Code.UNIMPLEMENTED,
+        "Not found",
+        id="connect error numeric code",
+    ),
+    pytest.param(
+        418,
+        b'{"code": "bad_thing", "message": "Teapot"}',
+        {"content-type": "application/json"},
+        Code.UNKNOWN,
+        "Teapot",
+        id="connect error unrecognized code unmapped status",
+    ),
+    pytest.param(
         502, b'"{bad_json', {}, Code.UNAVAILABLE, "Bad Gateway", id="bad json"
     ),
     pytest.param(
