@@ -35,10 +35,11 @@ credentials. List the keys to record, and they appear as
 
 ```python
 OpenTelemetryInterceptor(
-    trace_request_headers=["x-request-id"],
-    trace_response_headers=["x-cache"],
-    trace_response_trailers=["x-cost"],
+    capture_request_headers=["x-request-id"],
+    capture_response_headers=["x-cache"],
+    capture_response_trailers=["x-cost"],
 )
 ```
 
-`ConnectInstrumentor().instrument()` accepts the same keyword arguments.
+`ConnectInstrumentor().instrument()` accepts them as `rpc_capture_request_headers`,
+`rpc_capture_response_headers`, and `rpc_capture_response_trailers`.

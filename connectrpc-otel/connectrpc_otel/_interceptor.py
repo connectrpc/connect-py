@@ -81,9 +81,9 @@ class OpenTelemetryInterceptor:
         tracer_provider: TracerProvider | None = None,
         meter_provider: MeterProvider | None = None,
         client: bool = False,
-        trace_request_headers: Iterable[str] = (),
-        trace_response_headers: Iterable[str] = (),
-        trace_response_trailers: Iterable[str] = (),
+        capture_request_headers: Iterable[str] = (),
+        capture_response_headers: Iterable[str] = (),
+        capture_response_trailers: Iterable[str] = (),
     ) -> None:
         """Create a new OpenTelemetry interceptor.
 
@@ -95,18 +95,18 @@ class OpenTelemetryInterceptor:
             meter_provider: The OpenTelemetry MeterProvider to use. If not
                 provided, the global default will be used.
             client: Whether this interceptor is for a client or server.
-            trace_request_headers: Request headers to record on spans, as
+            capture_request_headers: Request headers to record on spans, as
                 `rpc.request.header.<key>` attributes.
-            trace_response_headers: Response headers to record on spans, as
+            capture_response_headers: Response headers to record on spans, as
                 `rpc.response.header.<key>` attributes.
-            trace_response_trailers: Response trailers to record on spans, as
+            capture_response_trailers: Response trailers to record on spans, as
                 `rpc.response.trailer.<key>` attributes.
 
         """
         self._client = client
-        self._request_header_keys = _normalize_keys(trace_request_headers)
-        self._response_header_keys = _normalize_keys(trace_response_headers)
-        self._response_trailer_keys = _normalize_keys(trace_response_trailers)
+        self._request_header_keys = _normalize_keys(capture_request_headers)
+        self._response_header_keys = _normalize_keys(capture_response_headers)
+        self._response_trailer_keys = _normalize_keys(capture_response_trailers)
         tracer_provider = tracer_provider or get_tracer_provider()
         self._tracer = tracer_provider.get_tracer("connectrpc-otel", __version__)
         self._propagator = propagator or get_global_textmap()

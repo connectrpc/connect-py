@@ -50,9 +50,9 @@ if TYPE_CHECKING:
 
 # Headers and trailers every test interceptor records on spans.
 TRACED_METADATA = {
-    "trace_request_headers": ["X-Req"],
-    "trace_response_headers": ["x-res"],
-    "trace_response_trailers": ["x-trl"],
+    "capture_request_headers": ["X-Req"],
+    "capture_response_headers": ["x-res"],
+    "capture_response_trailers": ["x-trl"],
 }
 
 TRACED_METADATA_ATTRIBUTES = {

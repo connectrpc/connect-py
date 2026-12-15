@@ -87,9 +87,9 @@ async def test_instruments(
     instrumentor.instrument(
         tracer_provider=tracer_provider,
         meter_provider=meter_provider,
-        trace_request_headers=["x-req"],
-        trace_response_headers=["x-res"],
-        trace_response_trailers=["x-trl"],
+        rpc_capture_request_headers=["x-req"],
+        rpc_capture_response_headers=["x-res"],
+        rpc_capture_response_trailers=["x-trl"],
     )
 
     match client_type:
