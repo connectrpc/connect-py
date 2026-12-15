@@ -436,11 +436,10 @@ class ConnectClient:
                                 await loop.checkpoint()
                     reader.handle_response_complete(resp)
                 else:
-                    async with loop.timeout_at(deadline):
-                        body = await read_capped_async(
-                            resp.content, self._read_max_bytes
-                        )
-                    raise ConnectWireError.from_body(resp.status, body).to_exception()
+                    # gRPC, gRPC-Web and Connect streaming report errors in a 200 response,
+                    # so the body of any other status is not an RPC error; the status alone
+                    # sets the code.
+                    raise ConnectWireError.from_http_status(resp.status).to_exception()
         except TimeoutError as e:
             raise ConnectError(Code.DEADLINE_EXCEEDED, "Request timed out") from e
         except ConnectError:

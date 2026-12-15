@@ -402,7 +402,6 @@ def test_transport_error_sync(error: Exception, code: Code) -> None:
 _oversized_body_cases = [
     ("unary", 200, "application/proto"),
     ("unary", 400, "application/json"),
-    ("server_stream", 400, "application/json"),
 ]
 _oversized_body_chunk_size = 1024
 
@@ -492,6 +491,85 @@ def test_oversized_body_sync(method: str, status: int, content_type: str) -> Non
     assert exc_info.value.code == Code.RESOURCE_EXHAUSTED
     # The limit is one chunk, so reading stops at the second.
     assert transport.chunks_read == 2
+
+
+# A proxy's 503 with a JSON body that names a code. Only a Connect unary
+# error is read from a non-200 body; the other protocols use the status.
+_non_200_body = b'{"code": "not_found", "message": "from body"}'
+_non_200_cases = [
+    (protocol, method)
+    for protocol in (ProtocolType.CONNECT, ProtocolType.GRPC, ProtocolType.GRPC_WEB)
+    for method in ("unary", "server_stream")
+]
+
+
+def _non_200_expected(protocol: ProtocolType, method: str) -> tuple[Code, str]:
+    if protocol is ProtocolType.CONNECT and method == "unary":
+        return Code.NOT_FOUND, "from body"
+    return Code.UNAVAILABLE, "Service Unavailable"
+
+
+class _Non200Transport(Transport):
+    async def execute(self, request: Request) -> Response:
+        del request
+
+        async def content() -> AsyncIterator[bytes]:
+            yield _non_200_body
+
+        return Response(
+            status=503,
+            headers=HTTPHeaders([("content-type", "application/json")]),
+            content=content(),
+        )
+
+
+class _Non200SyncTransport(SyncTransport):
+    def execute_sync(self, request: SyncRequest) -> SyncResponse:
+        del request
+        return SyncResponse(
+            status=503,
+            headers=HTTPHeaders([("content-type", "application/json")]),
+            content=iter([_non_200_body]),
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("protocol", "method"), _non_200_cases)
+async def test_non_200_body_async(protocol: ProtocolType, method: str) -> None:
+    async with HaberdasherClient(
+        "http://localhost", protocol=protocol, http_client=Client(_Non200Transport())
+    ) as client:
+        with pytest.raises(ConnectError) as exc_info:
+            match method:
+                case "unary":
+                    await client.make_hat(Size(inches=10))
+                case "server_stream":
+                    async for _ in client.make_similar_hats(Size(inches=10)):
+                        pass
+    code, message = _non_200_expected(protocol, method)
+    assert exc_info.value.code == code
+    assert exc_info.value.message == message
+
+
+@pytest.mark.parametrize(("protocol", "method"), _non_200_cases)
+def test_non_200_body_sync(protocol: ProtocolType, method: str) -> None:
+    with (
+        HaberdasherClientSync(
+            "http://localhost",
+            protocol=protocol,
+            http_client=SyncClient(_Non200SyncTransport()),
+        ) as client,
+        pytest.raises(ConnectError) as exc_info,
+    ):
+        match method:
+            case "unary":
+                client.make_hat(Size(inches=10))
+            case "server_stream":
+                for _ in client.make_similar_hats(Size(inches=10)):
+                    pass
+    code, message = _non_200_expected(protocol, method)
+    assert exc_info.value.code == code
+    assert exc_info.value.message == message
 
 
 def _end_stream_envelope(flags: int, payload: bytes) -> bytes:
