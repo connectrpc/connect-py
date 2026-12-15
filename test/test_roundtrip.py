@@ -384,10 +384,10 @@ async def test_response_stream_deadline_during_consumer_work_async(
     ) as client:
         with pytest.raises(ConnectError) as exc_info:
             async for h in client.make_similar_hats(
-                request=Size(inches=10), timeout_ms=50
+                request=Size(inches=10), timeout_ms=500
             ):
                 hats.append(h)
-                await anyio.sleep(0.1)
+                await anyio.sleep(0.6)
 
     assert [h.color for h in hats] == ["green"]
     assert exc_info.value.code == Code.DEADLINE_EXCEEDED

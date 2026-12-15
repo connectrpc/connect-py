@@ -184,6 +184,30 @@ _http_errors = [
         id="connect error without message",
     ),
     pytest.param(
+        400,
+        b'{"code": "bad_thing", "message": "Bad parameter"}',
+        {"content-type": "application/json"},
+        Code.INTERNAL,
+        "Bad parameter",
+        id="connect error unrecognized code",
+    ),
+    pytest.param(
+        404,
+        b'{"code": 5, "message": "Not found"}',
+        {"content-type": "application/json"},
+        Code.UNIMPLEMENTED,
+        "Not found",
+        id="connect error numeric code",
+    ),
+    pytest.param(
+        418,
+        b'{"code": "bad_thing", "message": "Teapot"}',
+        {"content-type": "application/json"},
+        Code.UNKNOWN,
+        "Teapot",
+        id="connect error unrecognized code unmapped status",
+    ),
+    pytest.param(
         502, b'"{bad_json', {}, Code.UNAVAILABLE, "Bad Gateway", id="bad json"
     ),
     pytest.param(
@@ -193,6 +217,14 @@ _http_errors = [
         Code.INTERNAL,
         "unknown encoding 'weird'; accepted encodings are gzip, identity",
         id="bad encoding",
+    ),
+    pytest.param(
+        200,
+        b"\xff\xff\xff",
+        {"content-type": "application/proto"},
+        Code.INTERNAL,
+        "unmarshal message: invalid varint",
+        id="malformed message",
     ),
 ]
 

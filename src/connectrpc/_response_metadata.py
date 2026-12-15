@@ -21,11 +21,11 @@ _current_response = ContextVar["ResponseMetadata"]("connectrpc_current_response"
 def handle_response_headers(
     status: int, headers: HTTPHeaders, ctx: RequestContext
 ) -> None:
-    """Record response headers, and the trailers of a Connect unary response.
+    """Save response headers to the RPC's context.
 
-    They are added to the RPC's context, which the caller's
-    [ResponseMetadata][connectrpc.client.ResponseMetadata], if one is open,
-    then shares.
+    Headers starting with `trailer-` are Connect unary trailers, so they are saved
+    as trailers. An open [ResponseMetadata][connectrpc.client.ResponseMetadata]
+    gets the same headers and trailers.
     """
     for key, value in headers.items():
         if key.startswith("trailer-"):
@@ -45,7 +45,7 @@ def handle_response_headers(
 def handle_response_trailers(
     trailers: HTTPHeaders | Mapping[str, Sequence[str]], sink: Headers | None
 ) -> None:
-    """Record response trailers in sink, the RPC context's trailers on a client."""
+    """Add trailers to sink, unless it is None."""
     if sink is None:
         return
     for key, value in trailers.items():

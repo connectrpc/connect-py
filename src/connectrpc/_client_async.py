@@ -339,7 +339,9 @@ class ConnectClient:
 
                 body = await read_capped_async(resp.content, self._read_max_bytes)
                 if resp.status == 200:
-                    return decode_message(self._codec, body, ctx.method.output)
+                    return decode_message(
+                        self._codec, body, ctx.method.output, code=Code.INTERNAL
+                    )
                 raise ConnectWireError.from_body(resp.status, body).to_exception()
         except TimeoutError as e:
             raise ConnectError(Code.DEADLINE_EXCEEDED, "Request timed out") from e
