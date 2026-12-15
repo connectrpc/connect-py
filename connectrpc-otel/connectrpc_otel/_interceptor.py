@@ -26,6 +26,7 @@ from ._semconv import (
     CLIENT_ADDRESS,
     CLIENT_PORT,
     ERROR_TYPE,
+    RPC_CALL_DURATION_BUCKETS,
     RPC_CLIENT_CALL_DURATION,
     RPC_METHOD,
     RPC_SERVER_CALL_DURATION,
@@ -103,22 +104,7 @@ class OpenTelemetryInterceptor:
             name=(RPC_CLIENT_CALL_DURATION if client else RPC_SERVER_CALL_DURATION),
             description=f"Measures the duration of an {'outgoing' if client else 'incoming'} Remote Procedure Call (RPC)",
             unit="s",
-            explicit_bucket_boundaries_advisory=[
-                0.005,
-                0.01,
-                0.025,
-                0.05,
-                0.075,
-                0.1,
-                0.25,
-                0.5,
-                0.75,
-                1,
-                2.5,
-                5,
-                7.5,
-                10,
-            ],
+            explicit_bucket_boundaries_advisory=RPC_CALL_DURATION_BUCKETS,
         )
 
     async def on_start(self, ctx: RequestContext) -> Token:
