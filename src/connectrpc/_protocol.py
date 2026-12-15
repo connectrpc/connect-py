@@ -104,7 +104,9 @@ class ConnectWireError:
         except ValueError:
             data = None
         if isinstance(data, dict):
-            return ConnectWireError.from_dict(data, status, Code.UNAVAILABLE)
+            return ConnectWireError.from_dict(
+                data, status, _http_status_code_to_error.get(status, Code.UNKNOWN)
+            )
         return ConnectWireError.from_http_status(status)
 
     @staticmethod
