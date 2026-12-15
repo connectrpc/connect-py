@@ -25,3 +25,21 @@ def make_request():
     resp = client.say(SayRequest(sentence="Hello!"))
     print(resp)
 ```
+
+## Headers and trailers
+
+Spans record no request or response metadata by default, since headers can carry
+credentials. List the keys to record, and they appear as
+`rpc.request.header.<key>`, `rpc.response.header.<key>`, and
+`rpc.response.trailer.<key>` attributes:
+
+```python
+OpenTelemetryInterceptor(
+    capture_request_headers=["x-request-id"],
+    capture_response_headers=["x-cache"],
+    capture_response_trailers=["x-cost"],
+)
+```
+
+`ConnectInstrumentor().instrument()` accepts them as `rpc_capture_request_headers`,
+`rpc_capture_response_headers`, and `rpc_capture_response_trailers`.

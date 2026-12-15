@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast
+from typing import TYPE_CHECKING, ParamSpec, TypedDict, TypeVar, Unpack
 
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from opentelemetry.instrumentation.utils import unwrap
 from wrapt import register_post_import_hook, wrap_function_wrapper
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable, Collection, Iterable
     from types import ModuleType
 
     from connectrpc.interceptor import Interceptor, InterceptorSync
@@ -21,6 +21,14 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 
+class _InstrumentKwargs(TypedDict, total=False):
+    tracer_provider: TracerProvider | None
+    meter_provider: MeterProvider | None
+    rpc_capture_request_headers: Iterable[str]
+    rpc_capture_response_headers: Iterable[str]
+    rpc_capture_response_trailers: Iterable[str]
+
+
 class ConnectInstrumentor(BaseInstrumentor):
     """Instrumentor that adds OpenTelemetry to all Connect clients and servers.
 
@@ -30,8 +38,10 @@ class ConnectInstrumentor(BaseInstrumentor):
     as an `opentelemetry_instrumentor` entry point, so `opentelemetry-instrument`
     enables it automatically.
 
-    `instrument()` accepts optional `tracer_provider` and `meter_provider`
-    keyword arguments, which are passed to each interceptor.
+    `instrument()` accepts optional `tracer_provider`, `meter_provider`,
+    `rpc_capture_request_headers`, `rpc_capture_response_headers`, and
+    `rpc_capture_response_trailers` keyword arguments, which are passed to each
+    interceptor.
     """
 
     # wrapt can't unregister post-import hooks, so the hooks are registered once and
@@ -44,12 +54,13 @@ class ConnectInstrumentor(BaseInstrumentor):
     def instrumentation_dependencies(self) -> Collection[str]:
         return _instruments
 
-    def _instrument(self, **kwargs: object) -> None:
-        self._meter_provider = cast(
-            "MeterProvider | None", kwargs.get("meter_provider")
-        )
-        self._tracer_provider = cast(
-            "TracerProvider | None", kwargs.get("tracer_provider")
+    def _instrument(self, **kwargs: Unpack[_InstrumentKwargs]) -> None:
+        self._meter_provider = kwargs.get("meter_provider")
+        self._tracer_provider = kwargs.get("tracer_provider")
+        self._capture_request_headers = kwargs.get("rpc_capture_request_headers", ())
+        self._capture_response_headers = kwargs.get("rpc_capture_response_headers", ())
+        self._capture_response_trailers = kwargs.get(
+            "rpc_capture_response_trailers", ()
         )
 
         self._enabled = True
@@ -121,6 +132,9 @@ class ConnectInstrumentor(BaseInstrumentor):
                 tracer_provider=self._tracer_provider,
                 meter_provider=self._meter_provider,
                 client=client,
+                capture_request_headers=self._capture_request_headers,
+                capture_response_headers=self._capture_response_headers,
+                capture_response_trailers=self._capture_response_trailers,
             ),
         )
 
