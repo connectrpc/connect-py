@@ -144,6 +144,10 @@ class EnvelopeReader(Generic[_RES]):
                 Code.INTERNAL, "protocol error: incomplete envelope: unexpected EOF"
             )
 
+    response_trailers: Headers | None = None
+    """The client RPC context's trailers, which trailers read from the stream are
+    added to. None on the server."""
+
     def handle_end_message(
         self, _prefix_byte: int, _message_data: bytes | bytearray, /
     ) -> bool:

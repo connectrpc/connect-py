@@ -383,7 +383,7 @@ class GRPCEnvelopeReader(EnvelopeReader[RES]):
                 )
             trailers = response.headers
 
-        handle_response_trailers(trailers)
+        handle_response_trailers(trailers, self.response_trailers)
 
         grpc_status = trailers.get("grpc-status")
         if grpc_status is None:

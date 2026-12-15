@@ -71,14 +71,24 @@ class RequestContext(Generic[REQ, RES]):
 
     @property
     def response_headers(self) -> Headers:
-        """Returns the response headers that will be sent before the response."""
+        """Returns the response headers, which precede the response message.
+
+        - On the server, these are the headers that will be sent.
+        - On the client, these are the headers received, available once the
+          response has started.
+        """
         if self._response_headers is None:
             self._response_headers = Headers()
         return self._response_headers
 
     @property
     def response_trailers(self) -> Headers:
-        """Returns the response trailers that will be sent after the response."""
+        """Returns the response trailers, which follow the response message.
+
+        - On the server, these are the trailers that will be sent.
+        - On the client, these are the trailers received, available once the
+          response has ended.
+        """
         if self._response_trailers is None:
             self._response_trailers = Headers()
         return self._response_trailers

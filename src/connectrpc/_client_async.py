@@ -324,7 +324,7 @@ class ConnectClient:
                     ctx.http_method, url, headers=request_headers, content=content
                 ) as resp,
             ):
-                handle_response_headers(resp.status, resp.headers)
+                handle_response_headers(resp.status, resp.headers, ctx)
 
                 self._protocol.validate_response(
                     self._codec.name(),
@@ -396,7 +396,7 @@ class ConnectClient:
                             "POST", url, headers=request_headers, content=request_data
                         )
                     )
-                handle_response_headers(resp.status, resp.headers)
+                handle_response_headers(resp.status, resp.headers, ctx)
                 if resp.status == 200:
                     self._protocol.validate_stream_response(
                         self._codec.name(), resp.headers.get("content-type", "")
@@ -410,6 +410,7 @@ class ConnectClient:
                         compression,
                         self._read_max_bytes,
                     ) as reader:
+                        reader.response_trailers = ctx.response_trailers
                         it = aiter(resp.content)
                         while True:
                             # A read of buffered data doesn't suspend, so the timeout

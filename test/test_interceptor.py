@@ -842,6 +842,9 @@ async def test_metadata_interceptor_closes_stream_async(method: str) -> None:
     assert events == ["metadata start", "handler closed", "metadata end"]
 
 
+_protocols = [ProtocolType.CONNECT, ProtocolType.GRPC, ProtocolType.GRPC_WEB]
+
+
 @pytest.mark.parametrize(
     ("chunks", "hats", "cancelled"),
     [
@@ -857,9 +860,7 @@ async def test_metadata_interceptor_closes_stream_async(method: str) -> None:
         pytest.param(False, id="after_message_interceptor"),
     ],
 )
-@pytest.mark.parametrize(
-    "protocol", [ProtocolType.CONNECT, ProtocolType.GRPC, ProtocolType.GRPC_WEB]
-)
+@pytest.mark.parametrize("protocol", _protocols)
 def test_metadata_interceptor_closes_stream_sync(
     protocol: ProtocolType,
     chunks: int | None,
@@ -928,9 +929,7 @@ def test_metadata_interceptor_closes_stream_sync(
         assert errors[0] is None
 
 
-@pytest.mark.parametrize(
-    "protocol", [ProtocolType.CONNECT, ProtocolType.GRPC, ProtocolType.GRPC_WEB]
-)
+@pytest.mark.parametrize("protocol", _protocols)
 def test_server_stream_sees_middleware_context_sync(protocol: ProtocolType) -> None:
     """A server stream and its on_end see context vars that WSGI middleware sets and
     resets around the call, even though the server iterates the response later, and
@@ -990,9 +989,39 @@ class _ResponseMetadataInterceptor:
         ctx.response_trailers.add("x-interceptor-trailer", "ran")
 
 
+class _ReceivedMetadataInterceptor:
+    """A client interceptor that saves the response header and trailer it sees in
+    on_end."""
+
+    def __init__(self) -> None:
+        self.received: list[tuple[str | None, str | None]] = []
+
+    async def on_start(self, ctx):
+        return self.on_start_sync(ctx)
+
+    async def on_end(self, token, ctx, error) -> None:
+        self.on_end_sync(token, ctx, error)
+
+    def on_start_sync(self, _ctx) -> None:
+        return None
+
+    def on_end_sync(self, _token, ctx, _error) -> None:
+        self.received.append(
+            (
+                ctx.response_headers.get("x-interceptor"),
+                ctx.response_trailers.get("x-interceptor-trailer"),
+            )
+        )
+
+
 @pytest.mark.anyio
-async def test_metadata_interceptor_response_metadata_async() -> None:
-    """Response metadata set in on_end is still sent to the client."""
+@pytest.mark.parametrize("protocol", _protocols)
+async def test_metadata_interceptor_response_metadata_async(
+    protocol: ProtocolType,
+) -> None:
+    """Headers and trailers that a server interceptor sets in on_end reach the
+    client, in both ResponseMetadata and the client interceptor's context.
+    """
 
     class SimpleHaberdasher(Haberdasher):
         async def make_hat(self, request, _ctx):
@@ -1004,8 +1033,12 @@ async def test_metadata_interceptor_response_metadata_async() -> None:
     app = HaberdasherASGIApplication(
         SimpleHaberdasher(), interceptors=(_ResponseMetadataInterceptor(),)
     )
+    received = _ReceivedMetadataInterceptor()
     async with HaberdasherClient(
-        "http://localhost", http_client=Client(ASGITransport(app))
+        "http://localhost",
+        protocol=protocol,
+        http_client=Client(ASGITransport(app)),
+        interceptors=(received,),
     ) as client:
         with ResponseMetadata() as resp:
             await client.make_hat(Size(inches=10))
@@ -1017,9 +1050,16 @@ async def test_metadata_interceptor_response_metadata_async() -> None:
                 pass
         assert resp.trailers.get("x-interceptor-trailer") == "ran"
 
+    # The server sends a stream's headers before on_end runs, so the client sees
+    # the trailer but not the header.
+    assert received.received == [("ran", "ran"), (None, "ran")]
 
-def test_metadata_interceptor_response_metadata_sync() -> None:
-    """Response metadata set in on_end is still sent to the client."""
+
+@pytest.mark.parametrize("protocol", _protocols)
+def test_metadata_interceptor_response_metadata_sync(protocol: ProtocolType) -> None:
+    """Headers and trailers that a server interceptor sets in on_end reach the
+    client, in both ResponseMetadata and the client interceptor's context.
+    """
 
     class SimpleHaberdasherSync(HaberdasherSync):
         def make_hat(self, request, _ctx):
@@ -1031,8 +1071,12 @@ def test_metadata_interceptor_response_metadata_sync() -> None:
     app = HaberdasherWSGIApplication(
         SimpleHaberdasherSync(), interceptors=(_ResponseMetadataInterceptor(),)
     )
+    received = _ReceivedMetadataInterceptor()
     with HaberdasherClientSync(
-        "http://localhost", http_client=SyncClient(WSGITransport(app))
+        "http://localhost",
+        protocol=protocol,
+        http_client=SyncClient(WSGITransport(app)),
+        interceptors=(received,),
     ) as client:
         with ResponseMetadata() as resp:
             client.make_hat(Size(inches=10))
@@ -1043,3 +1087,7 @@ def test_metadata_interceptor_response_metadata_sync() -> None:
             for _ in client.make_similar_hats(Size(inches=10)):
                 pass
         assert resp.trailers.get("x-interceptor-trailer") == "ran"
+
+    # The server sends a stream's headers before on_end runs, so the client sees
+    # the trailer but not the header.
+    assert received.received == [("ran", "ran"), (None, "ran")]

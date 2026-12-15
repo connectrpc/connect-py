@@ -12,47 +12,48 @@ if TYPE_CHECKING:
 
     from pyqwest import Headers as HTTPHeaders
 
+    from .request import RequestContext
+
 
 _current_response = ContextVar["ResponseMetadata"]("connectrpc_current_response")
 
 
-def handle_response_headers(status: int, headers: HTTPHeaders) -> None:
+def handle_response_headers(
+    status: int, headers: HTTPHeaders, ctx: RequestContext
+) -> None:
+    """Save response headers to the RPC's context.
+
+    Headers starting with `trailer-` are Connect unary trailers, so they are saved
+    as trailers. An open [ResponseMetadata][connectrpc.client.ResponseMetadata]
+    gets the same headers and trailers.
+    """
+    for key, value in headers.items():
+        if key.startswith("trailer-"):
+            ctx.response_trailers.add(key[len("trailer-") :], value)
+        else:
+            ctx.response_headers.add(key, value)
+
     response = _current_response.get(None)
     if not response:
         return
 
     response._http_status = status
-    response_headers: Headers = Headers()
-    response_trailers: Headers = Headers()
-    for key, value in headers.items():
-        if key.startswith("trailer-"):
-            normalized_key = key[len("trailer-") :]
-            obj = response_trailers
-        else:
-            normalized_key = key
-            obj = response_headers
-        obj.add(normalized_key, value)
-    if response_headers:
-        response._headers = response_headers
-    if response_trailers:
-        response._trailers = response_trailers
+    response._headers = ctx.response_headers
+    response._trailers = ctx.response_trailers
 
 
 def handle_response_trailers(
-    trailers: HTTPHeaders | Mapping[str, Sequence[str]],
+    trailers: HTTPHeaders | Mapping[str, Sequence[str]], sink: Headers | None
 ) -> None:
-    response = _current_response.get(None)
-    if not response:
+    """Add trailers to sink, unless it is None."""
+    if sink is None:
         return
-    response_trailers = response.trailers
     for key, value in trailers.items():
         if isinstance(value, str):
-            response_trailers.add(key, value)
+            sink.add(key, value)
         else:
             for v in value:
-                response_trailers.add(key, v)
-    if response_trailers:
-        response._trailers = response_trailers
+                sink.add(key, v)
 
 
 class ResponseMetadata:
