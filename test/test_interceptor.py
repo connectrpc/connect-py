@@ -990,7 +990,8 @@ class _ResponseMetadataInterceptor:
 
 
 class _ReceivedMetadataInterceptor:
-    """A client interceptor that records the response metadata in on_end's context."""
+    """A client interceptor that saves the response header and trailer it sees in
+    on_end."""
 
     def __init__(self) -> None:
         self.received: list[tuple[str | None, str | None]] = []
@@ -1018,8 +1019,8 @@ class _ReceivedMetadataInterceptor:
 async def test_metadata_interceptor_response_metadata_async(
     protocol: ProtocolType,
 ) -> None:
-    """Response metadata set in on_end is still sent to the client, which records it
-    in the context its own interceptors see as well as in ResponseMetadata.
+    """Headers and trailers that a server interceptor sets in on_end reach the
+    client, in both ResponseMetadata and the client interceptor's context.
     """
 
     class SimpleHaberdasher(Haberdasher):
@@ -1049,14 +1050,15 @@ async def test_metadata_interceptor_response_metadata_async(
                 pass
         assert resp.trailers.get("x-interceptor-trailer") == "ran"
 
-    # A stream's headers are sent before on_end, so only its trailers carry it.
+    # The server sends a stream's headers before on_end runs, so the client sees
+    # the trailer but not the header.
     assert received.received == [("ran", "ran"), (None, "ran")]
 
 
 @pytest.mark.parametrize("protocol", _protocols)
 def test_metadata_interceptor_response_metadata_sync(protocol: ProtocolType) -> None:
-    """Response metadata set in on_end is still sent to the client, which records it
-    in the context its own interceptors see as well as in ResponseMetadata.
+    """Headers and trailers that a server interceptor sets in on_end reach the
+    client, in both ResponseMetadata and the client interceptor's context.
     """
 
     class SimpleHaberdasherSync(HaberdasherSync):
@@ -1086,5 +1088,6 @@ def test_metadata_interceptor_response_metadata_sync(protocol: ProtocolType) -> 
                 pass
         assert resp.trailers.get("x-interceptor-trailer") == "ran"
 
-    # A stream's headers are sent before on_end, so only its trailers carry it.
+    # The server sends a stream's headers before on_end runs, so the client sees
+    # the trailer but not the header.
     assert received.received == [("ran", "ran"), (None, "ran")]

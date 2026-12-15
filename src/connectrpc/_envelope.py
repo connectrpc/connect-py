@@ -137,7 +137,8 @@ class EnvelopeReader(Generic[_RES]):
             )
 
     response_trailers: Headers | None = None
-    """Where trailers received by a client are recorded, if anywhere."""
+    """The client RPC context's trailers, which trailers read from the stream are
+    added to. None on the server."""
 
     def handle_end_message(
         self, _prefix_byte: int, _message_data: bytes | bytearray, /
