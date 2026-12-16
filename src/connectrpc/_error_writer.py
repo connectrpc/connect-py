@@ -48,7 +48,11 @@ class ASGIErrorWriter:
     """
 
     def is_supported(self, scope: HTTPScope) -> bool:
-        """Return whether the request uses the Connect, gRPC or gRPC-Web protocol."""
+        """Return whether the request uses the Connect, gRPC or gRPC-Web protocol.
+
+        It checks only the method and the `content-type` and
+        `connect-protocol-version` headers, not the path, the codec or the query.
+        """
         return _is_supported(
             scope["method"],
             _asgi_header(scope, "content-type"),
@@ -68,7 +72,7 @@ class ASGIErrorWriter:
         request body is not read.
         """
         status, headers, body = _error_response(
-            error, scope["method"], _asgi_header(scope, "content-type") or ""
+            error, scope["method"], _asgi_header(scope, "content-type")
         )
         await send(
             {
@@ -101,7 +105,11 @@ class WSGIErrorWriter:
     """
 
     def is_supported(self, environ: WSGIEnvironment) -> bool:
-        """Return whether the request uses the Connect, gRPC or gRPC-Web protocol."""
+        """Return whether the request uses the Connect, gRPC or gRPC-Web protocol.
+
+        It checks only the method and the `content-type` and
+        `connect-protocol-version` headers, not the path, the codec or the query.
+        """
         return _is_supported(
             environ["REQUEST_METHOD"],
             environ.get("CONTENT_TYPE"),
@@ -122,7 +130,7 @@ class WSGIErrorWriter:
         `wsgi.input`, for example with a `BytesIO` of the body.
         """
         status, headers, body = _error_response(
-            error, environ["REQUEST_METHOD"], environ.get("CONTENT_TYPE") or ""
+            error, environ["REQUEST_METHOD"], environ.get("CONTENT_TYPE")
         )
         _drain_request_body(environ, _RequestBody.from_environ(environ))
         start_response(f"{status.code} {status.reason}", headers)
@@ -138,14 +146,18 @@ def _asgi_header(scope: HTTPScope, name: str) -> str | None:
     return None
 
 
+def _media_type(content_type: str | None) -> str:
+    return (content_type or "").partition(";")[0].strip().lower()
+
+
 def _is_supported(
     http_method: str, content_type: str | None, connect_version: str | None
 ) -> bool:
-    content_type = content_type or ""
     if http_method == "POST":
-        if isinstance(negotiate_server_protocol(content_type), GRPCServerProtocol):
+        media_type = _media_type(content_type)
+        if isinstance(negotiate_server_protocol(media_type), GRPCServerProtocol):
             return True
-        if not content_type.lower().startswith(CONNECT_UNARY_CONTENT_TYPE_PREFIX):
+        if not media_type.startswith(CONNECT_UNARY_CONTENT_TYPE_PREFIX):
             return False
     elif http_method != "GET":
         return False
@@ -153,18 +165,18 @@ def _is_supported(
 
 
 def _error_response(
-    error: ConnectError, http_method: str, content_type: str
+    error: ConnectError, http_method: str, content_type: str | None
 ) -> tuple[ExtendedHTTPStatus, list[tuple[str, str]], bytes]:
+    # Only a POST has a content type that selects the format.
+    media_type = _media_type(content_type) if http_method == "POST" else ""
+    protocol = negotiate_server_protocol(media_type)
+    if isinstance(protocol, GRPCServerProtocol):
+        grpc_headers = protocol.trailers_only_headers(media_type, None, error)
+        return _OK, list(grpc_headers.allitems()), b""
     wire_error = ConnectWireError.from_exception(error)
-    if http_method == "POST":
-        protocol = negotiate_server_protocol(content_type)
-        if isinstance(protocol, GRPCServerProtocol):
-            grpc_headers = protocol.trailers_only_headers(content_type, None, error)
-            return _OK, list(grpc_headers.allitems()), b""
-        if content_type.lower().startswith(CONNECT_STREAMING_CONTENT_TYPE_PREFIX):
-            writer = ConnectEnvelopeWriter(proto_binary_codec(), None)
-            body = writer.end(Headers(), wire_error)
-            return _OK, [("content-type", content_type)], body
+    if media_type.startswith(CONNECT_STREAMING_CONTENT_TYPE_PREFIX):
+        writer = ConnectEnvelopeWriter(proto_binary_codec(), None)
+        return _OK, [("content-type", media_type)], writer.end(Headers(), wire_error)
     return (
         wire_error.to_http_status(),
         [("content-type", CONNECT_UNARY_CONTENT_TYPE_JSON)],

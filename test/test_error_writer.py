@@ -19,19 +19,26 @@ _Response = tuple[int, dict[str, str], bytes]
 _UNARY: _Response = (429, {"content-type": "application/json"}, _ERROR_JSON)
 
 
-def _connect_stream(content_type: str) -> _Response:
+def _stream(
+    media_type: str,
+    content_type: str | None = None,
+    version: str | None = None,
+    *,
+    supported: bool = True,
+):
     message = b'{"error": ' + _ERROR_JSON + b"}"
     body = struct.pack(">BI", 0b10, len(message)) + message
-    return 200, {"content-type": content_type}, body
+    response = (200, {"content-type": media_type}, body)
+    return "POST", content_type or media_type, version, supported, response
 
 
-def _grpc(content_type: str) -> _Response:
+def _grpc(media_type: str, content_type: str | None = None):
     headers = {
-        "content-type": content_type,
+        "content-type": media_type,
         "grpc-status": "8",
         "grpc-message": "slow%20down",
     }
-    return 200, headers, b""
+    return "POST", content_type or media_type, None, True, (200, headers, b"")
 
 
 # The raw response is checked because some clients also accept the JSON error in
@@ -40,36 +47,19 @@ _requests = pytest.mark.parametrize(
     ("method", "content_type", "version", "supported", "response"),
     [
         ("POST", "application/proto", "1", True, _UNARY),
-        ("POST", "application/json", None, True, _UNARY),
+        ("POST", "Application/JSON; charset=utf-8", None, True, _UNARY),
         ("GET", None, None, True, _UNARY),
-        *(
-            ("POST", content_type, None, True, _connect_stream(content_type))
-            for content_type in (
-                "application/connect+proto",
-                "Application/Connect+JSON",
-            )
-        ),
-        *(
-            ("POST", content_type, None, True, _grpc(content_type))
-            for content_type in (
-                "application/grpc",
-                "application/grpc+json",
-                "application/grpc-web",
-            )
-        ),
-        ("POST", "text/plain", None, False, _UNARY),
+        _stream("application/connect+proto"),
+        _stream("application/connect+json", "Application/Connect+JSON; charset=utf-8"),
+        _grpc("application/grpc"),
+        _grpc("application/grpc+json", "Application/gRPC+JSON; charset=utf-8"),
+        _grpc("application/grpc-web"),
         ("POST", None, None, False, _UNARY),
         # The applications reject headers that are not UTF-8, the writers must not.
         ("POST", "text/\xff", None, False, _UNARY),
         ("PUT", "application/grpc", None, False, _UNARY),
         ("POST", "application/proto", "2", False, _UNARY),
-        (
-            "POST",
-            "application/connect+proto",
-            "2",
-            False,
-            _connect_stream("application/connect+proto"),
-        ),
+        _stream("application/connect+proto", version="2", supported=False),
     ],
 )
 
