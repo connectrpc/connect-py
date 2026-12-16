@@ -6,11 +6,8 @@ from typing import TYPE_CHECKING
 from ._codec import proto_binary_codec
 from ._protocol import ConnectWireError, ExtendedHTTPStatus
 from ._protocol_connect import (
-    CONNECT_HEADER_PROTOCOL_VERSION,
-    CONNECT_PROTOCOL_VERSION,
     CONNECT_STREAMING_CONTENT_TYPE_PREFIX,
     CONNECT_UNARY_CONTENT_TYPE_JSON,
-    CONNECT_UNARY_CONTENT_TYPE_PREFIX,
     ConnectEnvelopeWriter,
 )
 from ._protocol_grpc import GRPCServerProtocol
@@ -47,18 +44,6 @@ class ASGIErrorWriter:
 
     """
 
-    def is_supported(self, scope: HTTPScope) -> bool:
-        """Return whether the request uses the Connect, gRPC or gRPC-Web protocol.
-
-        It checks only the method and the `content-type` and
-        `connect-protocol-version` headers, not the path, the codec or the query.
-        """
-        return _is_supported(
-            scope["method"],
-            _asgi_header(scope, "content-type"),
-            _asgi_header(scope, CONNECT_HEADER_PROTOCOL_VERSION),
-        )
-
     async def write(
         self,
         error: ConnectError,
@@ -68,8 +53,10 @@ class ASGIErrorWriter:
     ) -> None:
         """Respond with the error, in place of the ASGI application.
 
-        A request of an unknown protocol gets the error as Connect JSON. The
-        request body is not read.
+        The middleware should not use `send` after calling this function as the
+        response is already complete.
+
+        A request of an unknown protocol gets the error as Connect JSON.
         """
         status, headers, body = _error_response(
             error, scope["method"], _asgi_header(scope, "content-type")
@@ -78,9 +65,7 @@ class ASGIErrorWriter:
             {
                 "type": "http.response.start",
                 "status": status.code,
-                "headers": [
-                    (k.encode("latin-1"), v.encode("latin-1")) for k, v in headers
-                ],
+                "headers": [(k.encode(), v.encode()) for k, v in headers],
                 "trailers": False,
             }
         )
@@ -104,18 +89,6 @@ class WSGIErrorWriter:
 
     """
 
-    def is_supported(self, environ: WSGIEnvironment) -> bool:
-        """Return whether the request uses the Connect, gRPC or gRPC-Web protocol.
-
-        It checks only the method and the `content-type` and
-        `connect-protocol-version` headers, not the path, the codec or the query.
-        """
-        return _is_supported(
-            environ["REQUEST_METHOD"],
-            environ.get("CONTENT_TYPE"),
-            environ.get("HTTP_CONNECT_PROTOCOL_VERSION"),
-        )
-
     def write(
         self,
         error: ConnectError,
@@ -124,10 +97,7 @@ class WSGIErrorWriter:
     ) -> Iterable[bytes]:
         """Respond with the error, in place of the WSGI application.
 
-        A request of an unknown protocol gets the error as Connect JSON. On
-        HTTP/1, the rest of the request body is read first, as the application
-        does. Middleware that has already read the body must first replace
-        `wsgi.input`, for example with a `BytesIO` of the body.
+        A request of an unknown protocol gets the error as Connect JSON.
         """
         status, headers, body = _error_response(
             error, environ["REQUEST_METHOD"], environ.get("CONTENT_TYPE")
@@ -138,8 +108,8 @@ class WSGIErrorWriter:
 
 
 def _asgi_header(scope: HTTPScope, name: str) -> str | None:
-    # Decode only the headers we need, as Latin-1 like WSGI servers do, so that
-    # a request with malformed headers can still be rejected.
+    # Decode with latin-1 since we know the values for the headers we care about
+    # here are always ASCII so it allows matching without handling exceptions.
     for key, value in scope.get("headers", ()):
         if key.decode("latin-1").lower() == name:
             return value.decode("latin-1")
@@ -147,21 +117,9 @@ def _asgi_header(scope: HTTPScope, name: str) -> str | None:
 
 
 def _media_type(content_type: str | None) -> str:
-    return (content_type or "").partition(";")[0].strip().lower()
-
-
-def _is_supported(
-    http_method: str, content_type: str | None, connect_version: str | None
-) -> bool:
-    if http_method == "POST":
-        media_type = _media_type(content_type)
-        if isinstance(negotiate_server_protocol(media_type), GRPCServerProtocol):
-            return True
-        if not media_type.startswith(CONNECT_UNARY_CONTENT_TYPE_PREFIX):
-            return False
-    elif http_method != "GET":
-        return False
-    return connect_version in (None, CONNECT_PROTOCOL_VERSION)
+    if not content_type:
+        return ""
+    return content_type.partition(";")[0].strip().lower()
 
 
 def _error_response(

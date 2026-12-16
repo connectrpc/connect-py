@@ -1,126 +1,247 @@
 from __future__ import annotations
 
-import struct
 from io import BytesIO
 from typing import Any, cast
 
 import pytest
+from protobuf import Oneof
+from protobuf.wkt import Struct, Value
+from pyqwest import (
+    Client,
+    Request,
+    Response,
+    SyncClient,
+    SyncRequest,
+    SyncResponse,
+    SyncTransport,
+    Transport,
+)
+from pyqwest.testing import ASGITransport, WSGITransport
 
 from connectrpc.code import Code
+from connectrpc.codec import proto_json_codec
 from connectrpc.errors import ConnectError
+from connectrpc.protocol import ProtocolType
 from connectrpc.server import ASGIErrorWriter, WSGIErrorWriter
 
-_ERROR = ConnectError(Code.RESOURCE_EXHAUSTED, "slow down")
-_ERROR_JSON = b'{"code": "resource_exhausted", "message": "slow down"}'
+from .connectrpc.example.haberdasher_connect import (
+    Haberdasher,
+    HaberdasherASGIApplication,
+    HaberdasherClient,
+    HaberdasherClientSync,
+    HaberdasherSync,
+    HaberdasherWSGIApplication,
+)
+from .connectrpc.example.haberdasher_pb import Hat, Size
 
-# Status, headers and body of a response.
-_Response = tuple[int, dict[str, str], bytes]
-
-_UNARY: _Response = (429, {"content-type": "application/json"}, _ERROR_JSON)
-
-
-def _stream(
-    media_type: str,
-    content_type: str | None = None,
-    version: str | None = None,
-    *,
-    supported: bool = True,
-):
-    message = b'{"error": ' + _ERROR_JSON + b"}"
-    body = struct.pack(">BI", 0b10, len(message)) + message
-    response = (200, {"content-type": media_type}, body)
-    return "POST", content_type or media_type, version, supported, response
+_ERROR = ConnectError(
+    Code.RESOURCE_EXHAUSTED,
+    "slow down: 10 requests/s",
+    details=[Struct(fields={"limit": Value(kind=Oneof("string_value", "10/s"))})],
+)
 
 
-def _grpc(media_type: str, content_type: str | None = None):
-    headers = {
-        "content-type": media_type,
-        "grpc-status": "8",
-        "grpc-message": "slow%20down",
-    }
-    return "POST", content_type or media_type, None, True, (200, headers, b"")
+class _Haberdasher(Haberdasher):
+    async def make_hat(self, request, _ctx):
+        return Hat(size=request.inches)
+
+    async def make_similar_hats(self, request, _ctx):
+        yield Hat(size=request.inches)
 
 
-# The raw response is checked because some clients also accept the JSON error in
-# place of the other formats.
-_requests = pytest.mark.parametrize(
-    ("method", "content_type", "version", "supported", "response"),
+class _HaberdasherSync(HaberdasherSync):
+    def make_hat(self, request, _ctx):
+        return Hat(size=request.inches)
+
+    def make_similar_hats(self, request, _ctx):
+        yield Hat(size=request.inches)
+
+
+def _rejecting_asgi(app):
+    """Middleware that rejects requests with an x-reject header."""
+    error_writer = ASGIErrorWriter()
+
+    async def middleware(scope, receive, send):
+        if scope["type"] == "http" and b"x-reject" in dict(scope["headers"]):
+            await error_writer.write(_ERROR, scope, receive, send)
+            return
+        await app(scope, receive, send)
+
+    return middleware
+
+
+def _rejecting_wsgi(app):
+    """Middleware that rejects requests with an x-reject header."""
+    error_writer = WSGIErrorWriter()
+
+    def middleware(environ, start_response):
+        if "HTTP_X_REJECT" in environ:
+            return error_writer.write(_ERROR, environ, start_response)
+        return app(environ, start_response)
+
+    return middleware
+
+
+class _Recorder(Transport):
+    """Records the request's content type and the response's status and content type."""
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+        self.last: tuple[str, int, str] | None = None
+
+    async def execute(self, request: Request) -> Response:
+        response = await self._transport.execute(request)
+        self.last = (
+            request.headers.get("content-type", ""),
+            response.status,
+            response.headers.get("content-type", ""),
+        )
+        return response
+
+
+class _RecorderSync(SyncTransport):
+    """Records the request's content type and the response's status and content type."""
+
+    def __init__(self, transport: SyncTransport) -> None:
+        self._transport = transport
+        self.last: tuple[str, int, str] | None = None
+
+    def execute_sync(self, request: SyncRequest) -> SyncResponse:
+        response = self._transport.execute_sync(request)
+        self.last = (
+            request.headers.get("content-type", ""),
+            response.status,
+            response.headers.get("content-type", ""),
+        )
+        return response
+
+
+_CASES = [
+    pytest.param(protocol, codec, rpc, id=f"{protocol.name}-{codec_name}-{rpc}")
+    for protocol in (ProtocolType.CONNECT, ProtocolType.GRPC, ProtocolType.GRPC_WEB)
+    for codec_name, codec in (("proto", None), ("json", proto_json_codec()))
+    for rpc in ("unary", "server_stream")
+]
+
+
+def _assert_rejected(
+    error: ConnectError, last: tuple[str, int, str] | None, protocol, rpc
+) -> None:
+    assert error.code == Code.RESOURCE_EXHAUSTED
+    assert error.message == "slow down: 10 requests/s"
+    detail = error.details[0].value(Struct)
+    assert detail is not None
+    assert detail.fields["limit"].kind == Oneof("string_value", "10/s")
+    # Clients also read a Connect unary error in place of the other formats, so
+    # check that the response used the format of the request's protocol.
+    assert last is not None
+    request_content_type, status, content_type = last
+    if protocol == ProtocolType.CONNECT and rpc == "unary":
+        assert (status, content_type) == (429, "application/json")
+    else:
+        assert (status, content_type) == (200, request_content_type)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("protocol", "codec", "rpc"), _CASES)
+async def test_asgi(protocol, codec, rpc) -> None:
+    app = _rejecting_asgi(HaberdasherASGIApplication(_Haberdasher()))
+    recorder = _Recorder(ASGITransport(app))
+    async with HaberdasherClient(
+        "http://localhost", protocol=protocol, codec=codec, http_client=Client(recorder)
+    ) as client:
+
+        async def call(headers: dict[str, str]) -> list[int]:
+            if rpc == "unary":
+                return [(await client.make_hat(Size(inches=3), headers=headers)).size]
+            hats = client.make_similar_hats(Size(inches=3), headers=headers)
+            return [hat.size async for hat in hats]
+
+        # A request without the header reaches the application.
+        assert await call({}) == [3]
+        with pytest.raises(ConnectError) as exc_info:
+            await call({"x-reject": "1"})
+    _assert_rejected(exc_info.value, recorder.last, protocol, rpc)
+
+
+@pytest.mark.parametrize(("protocol", "codec", "rpc"), _CASES)
+def test_wsgi(protocol, codec, rpc) -> None:
+    app = _rejecting_wsgi(HaberdasherWSGIApplication(_HaberdasherSync()))
+    recorder = _RecorderSync(WSGITransport(app))
+    with HaberdasherClientSync(
+        "http://localhost",
+        protocol=protocol,
+        codec=codec,
+        http_client=SyncClient(recorder),
+    ) as client:
+
+        def call(headers: dict[str, str]) -> list[int]:
+            if rpc == "unary":
+                return [client.make_hat(Size(inches=3), headers=headers).size]
+            hats = client.make_similar_hats(Size(inches=3), headers=headers)
+            return [hat.size for hat in hats]
+
+        # A request without the header reaches the application.
+        assert call({}) == [3]
+        with pytest.raises(ConnectError) as exc_info:
+            call({"x-reject": "1"})
+    _assert_rejected(exc_info.value, recorder.last, protocol, rpc)
+
+
+# Requests that the generated clients do not send.
+_other_requests = pytest.mark.parametrize(
+    ("method", "content_type", "status", "response_content_type"),
     [
-        ("POST", "application/proto", "1", True, _UNARY),
-        ("POST", "Application/JSON; charset=utf-8", None, True, _UNARY),
-        ("GET", None, None, True, _UNARY),
-        _stream("application/connect+proto"),
-        _stream("application/connect+json", "Application/Connect+JSON; charset=utf-8"),
-        _grpc("application/grpc"),
-        _grpc("application/grpc+json", "Application/gRPC+JSON; charset=utf-8"),
-        _grpc("application/grpc-web"),
-        ("POST", None, None, False, _UNARY),
-        # The applications reject headers that are not UTF-8, the writers must not.
-        ("POST", "text/\xff", None, False, _UNARY),
-        ("PUT", "application/grpc", None, False, _UNARY),
-        ("POST", "application/proto", "2", False, _UNARY),
-        _stream("application/connect+proto", version="2", supported=False),
+        ("POST", "Application/gRPC+JSON; charset=utf-8", 200, "application/grpc+json"),
+        ("POST", "text/plain", 429, "application/json"),
+        # Not UTF-8. The applications reject this, the writers must not.
+        ("POST", "text/\xff", 429, "application/json"),
+        ("POST", None, 429, "application/json"),
+        ("PUT", "application/grpc", 429, "application/json"),
     ],
 )
 
 
+def _headers(content_type: str | None) -> dict[str, str]:
+    headers = {"x-reject": "1"}
+    if content_type is not None:
+        headers["content-type"] = content_type
+    return headers
+
+
+def _latin1_headers(app):
+    """Encodes header values as Latin-1, to undo the UTF-8 of ASGITransport."""
+
+    async def middleware(scope, receive, send):
+        scope["headers"] = [
+            (k, v.decode().encode("latin-1")) for k, v in scope["headers"]
+        ]
+        await app(scope, receive, send)
+
+    return middleware
+
+
 @pytest.mark.anyio
-@_requests
-async def test_asgi(
-    method: str,
-    content_type: str | None,
-    version: str | None,
-    supported: bool,
-    response: _Response,
+@_other_requests
+async def test_asgi_other_requests(
+    method, content_type, status, response_content_type
 ) -> None:
-    headers = []
-    if content_type is not None:
-        headers.append((b"content-type", content_type.encode("latin-1")))
-    if version is not None:
-        headers.append((b"connect-protocol-version", version.encode()))
-    scope = cast("Any", {"type": "http", "method": method, "headers": headers})
-    sent: list[Any] = []
-
-    async def receive() -> Any:
-        pytest.fail("the request body must not be read")
-
-    async def send(message: Any) -> None:
-        sent.append(message)
-
-    writer = ASGIErrorWriter()
-    assert writer.is_supported(scope) is supported
-    await writer.write(_ERROR, scope, receive, send)
-
-    start, body = sent
-    response_headers = {k.decode(): v.decode() for k, v in start["headers"]}
-    assert (start["status"], response_headers, body["body"]) == response
+    app = _rejecting_asgi(HaberdasherASGIApplication(_Haberdasher()))
+    client = Client(ASGITransport(_latin1_headers(app)))
+    response = await client.execute(method, "http://localhost", _headers(content_type))
+    assert response.status == status
+    assert response.headers["content-type"] == response_content_type
 
 
-@_requests
-def test_wsgi(
-    method: str,
-    content_type: str | None,
-    version: str | None,
-    supported: bool,
-    response: _Response,
+@_other_requests
+def test_wsgi_other_requests(
+    method, content_type, status, response_content_type
 ) -> None:
-    environ: dict[str, Any] = {"REQUEST_METHOD": method, "wsgi.input": BytesIO()}
-    if content_type is not None:
-        environ["CONTENT_TYPE"] = content_type
-    if version is not None:
-        environ["HTTP_CONNECT_PROTOCOL_VERSION"] = version
-    started: list[tuple[str, list[tuple[str, str]]]] = []
-
-    writer = WSGIErrorWriter()
-    assert writer.is_supported(environ) is supported
-    body = b"".join(
-        writer.write(
-            _ERROR, environ, cast("Any", lambda *response: started.append(response))
-        )
-    )
-
-    [(status, headers)] = started
-    assert (int(status.split()[0]), dict(headers), body) == response
+    app = _rejecting_wsgi(HaberdasherWSGIApplication(_HaberdasherSync()))
+    client = SyncClient(WSGITransport(app))
+    response = client.execute(method, "http://localhost", _headers(content_type))
+    assert response.status == status
+    assert response.headers["content-type"] == response_content_type
 
 
 @pytest.mark.parametrize(("protocol", "read"), [("HTTP/1.1", 4), ("HTTP/2", 0)])
