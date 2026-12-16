@@ -149,7 +149,7 @@ async def test_async_errors(code: Code, message: str, http_status: int) -> None:
     assert resp.http_status == http_status
 
 
-_http_errors = [
+_http_status_errors = [
     pytest.param(400, b"", {}, Code.INTERNAL, "Bad Request", id="400"),
     pytest.param(401, b"", {}, Code.UNAUTHENTICATED, "Unauthorized", id="401"),
     pytest.param(403, b"", {}, Code.PERMISSION_DENIED, "Forbidden", id="403"),
@@ -159,6 +159,10 @@ _http_errors = [
     pytest.param(502, b"", {}, Code.UNAVAILABLE, "Bad Gateway", id="502"),
     pytest.param(503, b"", {}, Code.UNAVAILABLE, "Service Unavailable", id="503"),
     pytest.param(504, b"", {}, Code.UNAVAILABLE, "Gateway Timeout", id="504"),
+]
+
+_http_errors = [
+    *_http_status_errors,
     pytest.param(
         400,
         b'{"code": "invalid_argument", "message": "Bad parameter"}',
@@ -277,6 +281,101 @@ async def test_async_http_errors(
     ) as client:
         with pytest.raises(ConnectError) as exc_info, ResponseMetadata() as resp:
             await client.make_hat(request=Size(inches=10))
+    assert exc_info.value.code == code
+    assert exc_info.value.message == message
+    assert resp.http_status == response_status
+    assert resp.headers == response_headers
+
+
+# Only Connect unary reads an error from a non-200 body; gRPC unary is
+# streaming on the wire, so every call here maps the status alone.
+_streaming_http_errors = [
+    *_http_status_errors,
+    pytest.param(
+        503,
+        b'{"code": "not_found", "message": "from body"}',
+        {"content-type": "application/json"},
+        Code.UNAVAILABLE,
+        "Service Unavailable",
+        id="connect error body",
+    ),
+]
+
+_streaming_calls = [
+    pytest.param(ProtocolType.CONNECT, "server_stream", id="connect-server_stream"),
+    pytest.param(ProtocolType.GRPC, "unary", id="grpc-unary"),
+    pytest.param(ProtocolType.GRPC, "server_stream", id="grpc-server_stream"),
+    pytest.param(ProtocolType.GRPC_WEB, "unary", id="grpc_web-unary"),
+    pytest.param(ProtocolType.GRPC_WEB, "server_stream", id="grpc_web-server_stream"),
+]
+
+
+@pytest.mark.parametrize(("protocol", "method"), _streaming_calls)
+@pytest.mark.parametrize(
+    ("response_status", "content", "response_headers", "code", "message"),
+    _streaming_http_errors,
+)
+def test_sync_streaming_http_errors(
+    protocol, method, response_status, content, response_headers, code, message
+) -> None:
+    class MockTransport(SyncTransport):
+        def execute_sync(self, request: SyncRequest) -> SyncResponse:  # noqa: ARG002
+            return SyncResponse(
+                status=response_status,
+                content=content,
+                headers=Headers(response_headers),
+            )
+
+    with (
+        HaberdasherClientSync(
+            "http://localhost",
+            protocol=protocol,
+            http_client=SyncClient(transport=MockTransport()),
+        ) as client,
+        pytest.raises(ConnectError) as exc_info,
+        ResponseMetadata() as resp,
+    ):
+        match method:
+            case "unary":
+                client.make_hat(request=Size(inches=10))
+            case "server_stream":
+                for _ in client.make_similar_hats(request=Size(inches=10)):
+                    pass
+    assert exc_info.value.code == code
+    assert exc_info.value.message == message
+    assert resp.http_status == response_status
+    assert resp.headers == response_headers
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("protocol", "method"), _streaming_calls)
+@pytest.mark.parametrize(
+    ("response_status", "content", "response_headers", "code", "message"),
+    _streaming_http_errors,
+)
+async def test_async_streaming_http_errors(
+    protocol, method, response_status, content, response_headers, code, message
+) -> None:
+    class MockTransport(Transport):
+        async def execute(self, request: Request) -> Response:  # noqa: ARG002
+            return Response(
+                status=response_status,
+                content=content,
+                headers=Headers(response_headers),
+            )
+
+    async with HaberdasherClient(
+        "http://localhost",
+        protocol=protocol,
+        http_client=Client(transport=MockTransport()),
+    ) as client:
+        with pytest.raises(ConnectError) as exc_info, ResponseMetadata() as resp:
+            match method:
+                case "unary":
+                    await client.make_hat(request=Size(inches=10))
+                case "server_stream":
+                    async for _ in client.make_similar_hats(request=Size(inches=10)):
+                        pass
     assert exc_info.value.code == code
     assert exc_info.value.message == message
     assert resp.http_status == response_status
