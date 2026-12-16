@@ -425,9 +425,6 @@ class ConnectClientSync:
                             raise TimeoutError
                     reader.handle_response_complete(resp)
                 else:
-                    # gRPC, gRPC-Web and Connect streaming report errors in a 200 response,
-                    # so the body of any other status is not an RPC error; the status alone
-                    # sets the code.
                     raise ConnectWireError.from_http_status(resp.status).to_exception()
         except TimeoutError as e:
             raise ConnectError(Code.DEADLINE_EXCEEDED, "Request timed out") from e
