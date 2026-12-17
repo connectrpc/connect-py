@@ -17,6 +17,7 @@ from connectrpc.errors import ConnectError
 from connectrpc.method import IdempotencyLevel, MethodInfo, StreamType
 from connectrpc.server import ConnectASGIApplication, ConnectWSGIApplication, DEFAULT_READ_MAX_BYTES
 from protobuf import DescService
+from typing_extensions import deprecated
 
 from . import reflection_pb
 from .reflection_pb import ServerReflectionRequest, ServerReflectionResponse
@@ -30,6 +31,9 @@ if TYPE_CHECKING:
     from connectrpc.request import Headers, RequestContext
 
 
+_deprecated = deprecated
+
+@_deprecated("grpc.reflection.v1alpha.ServerReflection is in deprecated file grpc/reflection/v1alpha/reflection.proto.", category=None)
 class ServerReflection(Protocol):
     def server_reflection_info(self, request: AsyncIterator[ServerReflectionRequest], ctx: RequestContext[ServerReflectionRequest, ServerReflectionResponse], /) -> AsyncIterator[ServerReflectionResponse]:
         """
@@ -43,6 +47,7 @@ class ServerReflection(Protocol):
         """Returns the descriptor for this service."""
         return next(s for s in reflection_pb.desc().services if s.type_name == 'grpc.reflection.v1alpha.ServerReflection')
 
+@_deprecated("grpc.reflection.v1alpha.ServerReflection is in deprecated file grpc/reflection/v1alpha/reflection.proto.", category=None)
 class ServerReflectionASGIApplication(ConnectASGIApplication[ServerReflection]):
     def __init__(
         self,
@@ -71,6 +76,7 @@ class ServerReflectionASGIApplication(ConnectASGIApplication[ServerReflection]):
         )
 
 
+@_deprecated("grpc.reflection.v1alpha.ServerReflection is in deprecated file grpc/reflection/v1alpha/reflection.proto.", category=None)
 class ServerReflectionClient(ConnectClient):
     def server_reflection_info(
         self,
@@ -97,6 +103,7 @@ class ServerReflectionClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+@_deprecated("grpc.reflection.v1alpha.ServerReflection is in deprecated file grpc/reflection/v1alpha/reflection.proto.", category=None)
 class ServerReflectionSync(Protocol):
     def server_reflection_info(self, request: Iterator[ServerReflectionRequest], ctx: RequestContext[ServerReflectionRequest, ServerReflectionResponse], /) -> Iterator[ServerReflectionResponse]:
         """
@@ -110,6 +117,7 @@ class ServerReflectionSync(Protocol):
         """Returns the descriptor for this service."""
         return next(s for s in reflection_pb.desc().services if s.type_name == 'grpc.reflection.v1alpha.ServerReflection')
 
+@_deprecated("grpc.reflection.v1alpha.ServerReflection is in deprecated file grpc/reflection/v1alpha/reflection.proto.", category=None)
 class ServerReflectionWSGIApplication(ConnectWSGIApplication[ServerReflectionSync]):
     def __init__(
         self,
@@ -132,6 +140,7 @@ class ServerReflectionWSGIApplication(ConnectWSGIApplication[ServerReflectionSyn
         )
 
 
+@_deprecated("grpc.reflection.v1alpha.ServerReflection is in deprecated file grpc/reflection/v1alpha/reflection.proto.", category=None)
 class ServerReflectionClientSync(ConnectClientSync):
     def server_reflection_info(
         self,
