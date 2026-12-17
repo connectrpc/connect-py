@@ -287,8 +287,8 @@ async def test_async_http_errors(
     assert resp.headers == response_headers
 
 
-# Only Connect unary reads an error from a non-200 body; gRPC unary is
-# streaming on the wire, so every call here maps the status alone.
+# Except for Connect unary, RPCs only map the HTTP status to an error for
+# non-200 response without reading the body.
 _streaming_http_errors = [
     *_http_status_errors,
     pytest.param(
