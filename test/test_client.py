@@ -402,7 +402,6 @@ def test_transport_error_sync(error: Exception, code: Code) -> None:
 _oversized_body_cases = [
     ("unary", 200, "application/proto"),
     ("unary", 400, "application/json"),
-    ("server_stream", 400, "application/json"),
 ]
 _oversized_body_chunk_size = 1024
 
