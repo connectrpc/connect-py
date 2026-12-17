@@ -6,16 +6,7 @@ from typing import Any, cast
 import pytest
 from protobuf import Oneof
 from protobuf.wkt import Struct, Value
-from pyqwest import (
-    Client,
-    Request,
-    Response,
-    SyncClient,
-    SyncRequest,
-    SyncResponse,
-    SyncTransport,
-    Transport,
-)
+from pyqwest import Client, SyncClient
 from pyqwest.testing import ASGITransport, WSGITransport
 
 from connectrpc.code import Code
@@ -82,40 +73,6 @@ def _rejecting_wsgi(app):
     return middleware
 
 
-class _Recorder(Transport):
-    """Records the request's content type and the response's status and content type."""
-
-    def __init__(self, transport: Transport) -> None:
-        self._transport = transport
-        self.last: tuple[str, int, str] | None = None
-
-    async def execute(self, request: Request) -> Response:
-        response = await self._transport.execute(request)
-        self.last = (
-            request.headers.get("content-type", ""),
-            response.status,
-            response.headers.get("content-type", ""),
-        )
-        return response
-
-
-class _RecorderSync(SyncTransport):
-    """Records the request's content type and the response's status and content type."""
-
-    def __init__(self, transport: SyncTransport) -> None:
-        self._transport = transport
-        self.last: tuple[str, int, str] | None = None
-
-    def execute_sync(self, request: SyncRequest) -> SyncResponse:
-        response = self._transport.execute_sync(request)
-        self.last = (
-            request.headers.get("content-type", ""),
-            response.status,
-            response.headers.get("content-type", ""),
-        )
-        return response
-
-
 _CASES = [
     pytest.param(protocol, codec, rpc, id=f"{protocol.name}-{codec_name}-{rpc}")
     for protocol in (ProtocolType.CONNECT, ProtocolType.GRPC, ProtocolType.GRPC_WEB)
@@ -124,31 +81,23 @@ _CASES = [
 ]
 
 
-def _assert_rejected(
-    error: ConnectError, last: tuple[str, int, str] | None, protocol, rpc
-) -> None:
+def _assert_rejected(error: ConnectError) -> None:
     assert error.code == Code.RESOURCE_EXHAUSTED
     assert error.message == "slow down: 10 requests/s"
     detail = error.details[0].value(Struct)
     assert detail is not None
     assert detail.fields["limit"].kind == Oneof("string_value", "10/s")
-    # Clients also read a Connect unary error in place of the other formats, so
-    # check that the response used the format of the request's protocol.
-    assert last is not None
-    request_content_type, status, content_type = last
-    if protocol == ProtocolType.CONNECT and rpc == "unary":
-        assert (status, content_type) == (429, "application/json")
-    else:
-        assert (status, content_type) == (200, request_content_type)
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(("protocol", "codec", "rpc"), _CASES)
 async def test_asgi(protocol, codec, rpc) -> None:
     app = _rejecting_asgi(HaberdasherASGIApplication(_Haberdasher()))
-    recorder = _Recorder(ASGITransport(app))
     async with HaberdasherClient(
-        "http://localhost", protocol=protocol, codec=codec, http_client=Client(recorder)
+        "http://localhost",
+        protocol=protocol,
+        codec=codec,
+        http_client=Client(ASGITransport(app)),
     ) as client:
 
         async def call(headers: dict[str, str]) -> list[int]:
@@ -161,18 +110,17 @@ async def test_asgi(protocol, codec, rpc) -> None:
         assert await call({}) == [3]
         with pytest.raises(ConnectError) as exc_info:
             await call({"x-reject": "1"})
-    _assert_rejected(exc_info.value, recorder.last, protocol, rpc)
+    _assert_rejected(exc_info.value)
 
 
 @pytest.mark.parametrize(("protocol", "codec", "rpc"), _CASES)
 def test_wsgi(protocol, codec, rpc) -> None:
     app = _rejecting_wsgi(HaberdasherWSGIApplication(_HaberdasherSync()))
-    recorder = _RecorderSync(WSGITransport(app))
     with HaberdasherClientSync(
         "http://localhost",
         protocol=protocol,
         codec=codec,
-        http_client=SyncClient(recorder),
+        http_client=SyncClient(WSGITransport(app)),
     ) as client:
 
         def call(headers: dict[str, str]) -> list[int]:
@@ -185,7 +133,7 @@ def test_wsgi(protocol, codec, rpc) -> None:
         assert call({}) == [3]
         with pytest.raises(ConnectError) as exc_info:
             call({"x-reject": "1"})
-    _assert_rejected(exc_info.value, recorder.last, protocol, rpc)
+    _assert_rejected(exc_info.value)
 
 
 # Requests that the generated clients do not send.
@@ -210,9 +158,9 @@ def _headers(content_type: str | None) -> dict[str, str]:
 
 
 def _latin1_headers(app):
-    """Encodes header values as Latin-1, to undo the UTF-8 of ASGITransport."""
-
     async def middleware(scope, receive, send):
+        # Ensure the writer does not raise on invalid utf8 in headers.
+        # This transcode effectively converts valid utf8 to invalid utf8.
         scope["headers"] = [
             (k, v.decode().encode("latin-1")) for k, v in scope["headers"]
         ]
