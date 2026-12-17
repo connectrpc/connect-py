@@ -128,7 +128,9 @@ def _generate_file(f: File, desc: DescFile, options: Options) -> None:
         f.print("_PROTO_BINARY_CODEC = ", _GOOGLE_PROTOBUF_BINARY_CODEC, "()")
         f.print("_GZIP_COMPRESSION = ", _GZIP_COMPRESSION, "()")
         f.print()
-    if any(s.deprecated or any(m.deprecated for m in s.methods) for s in desc.services):
+    if any(
+        _is_deprecated(s) or any(m.deprecated for m in s.methods) for s in desc.services
+    ):
         f.print(_DEPRECATED_ALIAS, " = ", _DEPRECATED)
         f.print()
     for service in desc.services:
@@ -519,17 +521,27 @@ def _print_docstring(f: File, desc: DescService | DescMethod) -> None:
             f.print(line)
 
 
+def _is_deprecated(desc: DescService | DescMethod) -> bool:
+    """Report whether desc, or for a service its file, is deprecated.
+
+    A method of a service in a deprecated file is reached through the service,
+    so it isn't marked on its own.
+    """
+    return desc.deprecated or (isinstance(desc, DescService) and desc.file.deprecated)
+
+
 def _maybe_print_deprecated(f: File, desc: DescService | DescMethod) -> None:
-    if not desc.deprecated:
+    if not _is_deprecated(desc):
         return
-    name = (
-        desc.type_name
-        if isinstance(desc, DescService)
-        else f"{desc.parent.type_name}.{desc.name}"
-    )
+    if not isinstance(desc, DescService):
+        message = f"{desc.parent.type_name}.{desc.name} is deprecated."
+    elif desc.deprecated:
+        message = f"{desc.type_name} is deprecated."
+    else:
+        message = f"{desc.type_name} is in deprecated file {desc.file.name}."
     # category=None only marks the element for type checkers, without emitting
     # a DeprecationWarning at runtime.
-    f.print("@", _DEPRECATED_ALIAS, '("', name, ' is deprecated.", category=None)')
+    f.print("@", _DEPRECATED_ALIAS, '("', message, '", category=None)')
 
 
 def _generate_build_endpoints(

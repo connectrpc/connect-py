@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package connectrpc.example;
+
+option deprecated = true;
+
+message DeprecatedFileRequest {}
+
+message DeprecatedFileResponse {}
+
+// A service in a deprecated file.
+service DeprecatedFileService {
+  rpc Unary(DeprecatedFileRequest) returns (DeprecatedFileResponse);
+}
