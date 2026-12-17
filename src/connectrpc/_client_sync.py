@@ -425,8 +425,7 @@ class ConnectClientSync:
                             raise TimeoutError
                     reader.handle_response_complete(resp)
                 else:
-                    body = read_capped(resp.content, self._read_max_bytes)
-                    raise ConnectWireError.from_body(resp.status, body).to_exception()
+                    raise ConnectWireError.from_http_status(resp.status).to_exception()
         except TimeoutError as e:
             raise ConnectError(Code.DEADLINE_EXCEEDED, "Request timed out") from e
         except ConnectError:
