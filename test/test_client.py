@@ -11,6 +11,7 @@ import trio
 import trio.lowlevel
 from pyqwest import (
     Client,
+    DecodingError,
     Headers as HTTPHeaders,
     ReadError,
     RemoteProtocolError,
@@ -340,6 +341,7 @@ def test_request_iterator_error_sync(protocol: ProtocolType) -> None:
 _transport_errors = [
     (ConnectionError("Test error"), Code.UNAVAILABLE),
     (ReadError("Test error"), Code.UNAVAILABLE),
+    (DecodingError("Test error"), Code.INTERNAL),
     (RemoteProtocolError("Test error"), Code.UNAVAILABLE),
     (WriteError("Test error"), Code.UNAVAILABLE),
     (RuntimeError("Test error"), Code.INTERNAL),
@@ -367,7 +369,7 @@ class _RaisingSyncTransport(SyncTransport):
 @pytest.mark.anyio
 @pytest.mark.parametrize(("error", "code"), _transport_errors)
 async def test_transport_error_async(error: Exception, code: Code) -> None:
-    """An I/O failure is UNAVAILABLE and any other transport failure is INTERNAL."""
+    """An I/O failure is UNAVAILABLE; undecodable content and other failures are INTERNAL."""
     async with HaberdasherClient(
         "http://localhost", http_client=Client(transport=_RaisingTransport(error))
     ) as client:
@@ -384,7 +386,7 @@ async def test_transport_error_async(error: Exception, code: Code) -> None:
 
 @pytest.mark.parametrize(("error", "code"), _transport_errors)
 def test_transport_error_sync(error: Exception, code: Code) -> None:
-    """An I/O failure is UNAVAILABLE and any other transport failure is INTERNAL."""
+    """An I/O failure is UNAVAILABLE; undecodable content and other failures are INTERNAL."""
     with HaberdasherClientSync(
         "http://localhost", http_client=SyncClient(_RaisingSyncTransport(error))
     ) as client:
