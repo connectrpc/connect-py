@@ -85,6 +85,7 @@ class ConnectClient:
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
         send_compression: Compression | None = _gzip,
+        compress_min_bytes: int = 1024,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
         interceptors: Iterable[Interceptor] = (),
@@ -116,6 +117,9 @@ class ConnectClient:
                                 defaults to gzip. If set to empty, disables response compression.
             send_compression: Compression algorithm to use for sending requests. If unset,
                               defaults to gzip. If set to None, disables request compression.
+            compress_min_bytes: Request messages smaller than this many bytes are sent
+                                uncompressed. If unset, defaults to 1024. If set to 0, every
+                                request message is compressed.
             timeout_ms: The timeout for requests in milliseconds.
             read_max_bytes: The maximum number of bytes to read from the response.
             interceptors: A list of interceptors to apply to requests.
@@ -127,6 +131,7 @@ class ConnectClient:
         self._response_compressions = resolve_compressions(accept_compression)
         self._accept_compression_header = ",".join(self._response_compressions.keys())
         self._send_compression = send_compression or IdentityCompression()
+        self._compress_min_bytes = compress_min_bytes
         self._timeout_ms = timeout_ms
         self._read_max_bytes = read_max_bytes
         if http_client:
@@ -306,8 +311,10 @@ class ConnectClient:
 
         try:
             request_data = self._codec.encode(request)
-            if self._send_compression:
+            if len(request_data) >= self._compress_min_bytes:
                 request_data = self._send_compression.compress(request_data)
+            else:
+                request_headers.pop("content-encoding", None)
 
             content = request_data
             if ctx.http_method == "GET":
@@ -383,7 +390,7 @@ class ConnectClient:
         resp: Response | None = None
         try:
             request_data = _request_content(
-                request, self._codec, self._send_compression
+                request, self._codec, self._send_compression, self._compress_min_bytes
             )
 
             # The deadline is applied to each network wait rather than the whole
@@ -456,18 +463,24 @@ class ConnectClient:
 
 
 def _request_content(
-    msgs: AsyncIterator[Any] | list[Any], codec: Codec, compression: Compression | None
+    msgs: AsyncIterator[Any] | list[Any],
+    codec: Codec,
+    compression: Compression | None,
+    compress_min_bytes: int,
 ) -> bytes | AsyncIterator[bytes]:
     if isinstance(msgs, list):
-        writer = ConnectEnvelopeWriter(codec, compression)
+        writer = ConnectEnvelopeWriter(codec, compression, compress_min_bytes)
         return b"".join(writer.write(msg) for msg in msgs)
-    return _streaming_request_content(msgs, codec, compression)
+    return _streaming_request_content(msgs, codec, compression, compress_min_bytes)
 
 
 async def _streaming_request_content(
-    msgs: AsyncIterator[Any], codec: Codec, compression: Compression | None
+    msgs: AsyncIterator[Any],
+    codec: Codec,
+    compression: Compression | None,
+    compress_min_bytes: int,
 ) -> AsyncIterator[bytes]:
-    writer = ConnectEnvelopeWriter(codec, compression)
+    writer = ConnectEnvelopeWriter(codec, compression, compress_min_bytes)
     try:
         async for msg in msgs:
             yield writer.write(msg)

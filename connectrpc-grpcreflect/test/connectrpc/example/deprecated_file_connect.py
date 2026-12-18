@@ -55,6 +55,7 @@ class DeprecatedFileServiceASGIApplication(ConnectASGIApplication[DeprecatedFile
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 1024,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -67,6 +68,7 @@ class DeprecatedFileServiceASGIApplication(ConnectASGIApplication[DeprecatedFile
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
             websocket=websocket,
@@ -123,6 +125,7 @@ class DeprecatedFileServiceWSGIApplication(ConnectWSGIApplication[DeprecatedFile
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 1024,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None:
@@ -132,6 +135,7 @@ class DeprecatedFileServiceWSGIApplication(ConnectWSGIApplication[DeprecatedFile
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
         )

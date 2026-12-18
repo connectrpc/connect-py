@@ -198,7 +198,10 @@ class ServerProtocol(Protocol):
         ...
 
     def create_envelope_writer(
-        self, codec: Codec[T, Any], compression: Compression | None
+        self,
+        codec: Codec[T, Any],
+        compression: Compression | None,
+        compress_min_bytes: int,
     ) -> EnvelopeWriter[T]:
         """Create the EnvelopeWriter to write response messages."""
         ...

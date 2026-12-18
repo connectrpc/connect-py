@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
 import brotli as brotli_lib
@@ -68,25 +68,33 @@ def new_client(request: pytest.FixtureRequest):
         send_compression: Compression | None,
         accept_compression: Iterable[Compression] | None = None,
         protocol: ProtocolType = ProtocolType.CONNECT,
+        compress_min_bytes: int | None = 0,
     ) -> HaberdasherClient | HaberdasherClientSync:
+        kwargs: dict[str, Any] = (
+            {}
+            if compress_min_bytes is None
+            else {"compress_min_bytes": compress_min_bytes}
+        )
         if request.param == "async":
             app = HaberdasherASGIApplication(
-                _BlueHaberdasher(), compressions=compressions
+                _BlueHaberdasher(), compressions=compressions, **kwargs
             )
             return HaberdasherClient(
                 "http://localhost",
                 http_client=Client(ASGITransport(app)),
                 send_compression=send_compression,
+                **kwargs,
                 accept_compression=accept_compression,
                 protocol=protocol,
             )
         app = HaberdasherWSGIApplication(
-            _BlueHaberdasherSync(), compressions=compressions
+            _BlueHaberdasherSync(), compressions=compressions, **kwargs
         )
         return HaberdasherClientSync(
             "http://localhost",
             http_client=SyncClient(WSGITransport(app)),
             send_compression=send_compression,
+            **kwargs,
             accept_compression=accept_compression,
             protocol=protocol,
         )
@@ -180,6 +188,53 @@ class _XorCompression:
         return bytes(b ^ 0x5A for b in data)
 
 
+class _RecordingGzip(GzipCompression):
+    """Gzip that records the size of every input it compresses."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sizes: list[int] = []
+
+    def compress(self, data: bytes | bytearray | memoryview) -> bytes:
+        self.sizes.append(len(data))
+        return super().compress(data)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("protocol", _protocols)
+@pytest.mark.parametrize("method", _methods)
+@pytest.mark.parametrize(
+    ("compress_min_bytes", "compresses"),
+    [
+        pytest.param(0, True, id="all"),
+        # The request is 2 bytes and the response 8.
+        pytest.param(5, True, id="response"),
+        pytest.param(1000, False, id="none"),
+        pytest.param(None, False, id="default"),
+    ],
+)
+async def test_compress_min_bytes(
+    new_client,
+    protocol: ProtocolType,
+    method: str,
+    compress_min_bytes: int | None,
+    compresses: bool,
+) -> None:
+    gzip = _RecordingGzip()
+    client = new_client(
+        [gzip],
+        send_compression=gzip,
+        accept_compression=[gzip],
+        protocol=protocol,
+        compress_min_bytes=compress_min_bytes,
+    )
+    res = await call(getattr(client, method), Size(inches=10))
+    hats = res if isinstance(res, list) else [res]
+    assert hats == [Hat(size=10, color="blue")]
+    assert bool(gzip.sizes) == compresses
+    assert all(size >= (compress_min_bytes or 0) for size in gzip.sizes)
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("method", _methods)
 async def test_mixed_case_request_compression(new_client, method: str) -> None:
@@ -238,7 +293,9 @@ def test_stream_accept_compression_multiple_lines(
 # Only ASGI keeps the lines apart: WSGI servers fold them into one environ value.
 @pytest.mark.anyio
 async def test_unary_accept_compression_multiple_lines() -> None:
-    transport = ASGITransport(HaberdasherASGIApplication(_BlueHaberdasher()))
+    transport = ASGITransport(
+        HaberdasherASGIApplication(_BlueHaberdasher(), compress_min_bytes=0)
+    )
     res = await Client(transport).execute(
         method="POST",
         url="http://localhost/connectrpc.example.Haberdasher/MakeHat",

@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 _default_headers = (
     ("content-type", "application/proto"),
-    ("content-encoding", "gzip"),
+    ("content-encoding", "identity"),
     ("vary", "Accept-Encoding"),
 )
 _headers_cases = [

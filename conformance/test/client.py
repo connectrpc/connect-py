@@ -195,6 +195,8 @@ async def client_sync(
                 ZstdCompression(),
             ],
             send_compression=_convert_compression(test_request.compression),
+            # The runner expects every message to use the requested compression.
+            compress_min_bytes=0,
             codec=proto_json_codec(_REGISTRY)
             if test_request.codec == Codec.JSON
             else None,
@@ -244,6 +246,8 @@ async def client_async(
                 ZstdCompression(),
             ],
             send_compression=_convert_compression(test_request.compression),
+            # The runner expects every message to use the requested compression.
+            compress_min_bytes=0,
             codec=proto_json_codec(_REGISTRY)
             if test_request.codec == Codec.JSON
             else None,

@@ -138,9 +138,12 @@ class ConnectServerProtocol:
         )
 
     def create_envelope_writer(
-        self, codec: Codec[RES, Any], compression: Compression | None
+        self,
+        codec: Codec[RES, Any],
+        compression: Compression | None,
+        compress_min_bytes: int,
     ) -> EnvelopeWriter[RES]:
-        return ConnectEnvelopeWriter(codec, compression)
+        return ConnectEnvelopeWriter(codec, compression, compress_min_bytes)
 
     def uses_trailers(self) -> bool:
         return False
@@ -177,10 +180,10 @@ class ConnectEnvelopeWriter(EnvelopeWriter):
             end_message["metadata"] = metadata
         if error:
             end_message["error"] = error.to_dict()
-        data = json.dumps(end_message, ensure_ascii=False).encode("utf-8")
-        if self._compression:
-            data = self._compression.compress(data)
-        return struct.pack(">BI", self._prefix | 0b10, len(data)) + data
+        flags, data = self._compress(
+            json.dumps(end_message, ensure_ascii=False).encode("utf-8")
+        )
+        return struct.pack(">BI", flags | 0b10, len(data)) + data
 
 
 class ConnectClientProtocol:

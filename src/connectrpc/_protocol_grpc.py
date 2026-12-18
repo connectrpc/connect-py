@@ -78,9 +78,12 @@ class GRPCServerProtocol:
         return ctx
 
     def create_envelope_writer(
-        self, codec: Codec[RES, Any], compression: Compression | None
+        self,
+        codec: Codec[RES, Any],
+        compression: Compression | None,
+        compress_min_bytes: int,
     ) -> EnvelopeWriter[RES]:
-        return GRPCEnvelopeWriter(codec, compression)
+        return GRPCEnvelopeWriter(codec, compression, compress_min_bytes)
 
     def uses_trailers(self) -> bool:
         return True
@@ -133,9 +136,12 @@ class GRPCWebServerProtocol(GRPCServerProtocol):
         return "proto"
 
     def create_envelope_writer(
-        self, codec: Codec[RES, Any], compression: Compression | None
+        self,
+        codec: Codec[RES, Any],
+        compression: Compression | None,
+        compress_min_bytes: int,
     ) -> EnvelopeWriter[RES]:
-        return GRPCWebEnvelopeWriter(codec, compression)
+        return GRPCWebEnvelopeWriter(codec, compression, compress_min_bytes)
 
 
 def _parse_timeout(timeout: str) -> int:
@@ -211,11 +217,10 @@ class GRPCEnvelopeWriter(EnvelopeWriter):
 class GRPCWebEnvelopeWriter(GRPCEnvelopeWriter):
     def end(self, user_trailers: Headers, error: ConnectWireError | None) -> bytes:  # ty: ignore[incompatible-method-override]
         trailers = super().end(user_trailers, error)
-        data = "".join(f"{k}: {v}\r\n" for k, v in trailers.allitems()).encode()
-        if self._compression:
-            data = self._compression.compress(data)
-        prefix = self._prefix | 0b10000000
-        return struct.pack(">BI", prefix, len(data)) + data
+        flags, data = self._compress(
+            "".join(f"{k}: {v}\r\n" for k, v in trailers.allitems()).encode()
+        )
+        return struct.pack(">BI", flags | 0b10000000, len(data)) + data
 
 
 class GRPCClientProtocol:
