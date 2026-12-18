@@ -522,10 +522,11 @@ def _print_docstring(f: File, desc: DescService | DescMethod) -> None:
 
 
 def _is_deprecated(desc: DescService | DescMethod) -> bool:
-    """Report whether desc, or for a service its file, is deprecated.
+    """Report whether desc is deprecated.
 
-    A method of a service in a deprecated file is reached through the service,
-    so it isn't marked on its own.
+    For services, we mark deprecated when the file is deprecated even if the service
+    isn't. We don't do the same for methods since they would need to be accessed
+    through the deprecated service.
     """
     return desc.deprecated or (isinstance(desc, DescService) and desc.file.deprecated)
 
