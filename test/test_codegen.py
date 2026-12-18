@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from connectrpc._codegen import method_local_name
+from connectrpc.client import ConnectClientSync
 
+from .connectrpc.example import collision_pb
+from .connectrpc.example.collision_connect import CollisionClientSync
 from .connectrpc.example.haberdasher_connect import Haberdasher
 
 if TYPE_CHECKING:
     from protobuf import DescMethod
+
+    from connectrpc.method import MethodInfo
 
 
 def _method(name: str) -> DescMethod:
@@ -44,3 +49,14 @@ def test_method_local_name_matches_generated_code() -> None:
     for method in Haberdasher.desc().methods:
         name = method_local_name(method)
         assert callable(getattr(Haberdasher, name)), name
+
+
+def test_message_named_like_generated_class(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ConnectClientSync, "execute_unary", lambda _self, **kwargs: kwargs["method"]
+    )
+    client = CollisionClientSync.__new__(CollisionClientSync)
+    # The patched execute_unary returns the method it was given.
+    method = cast("MethodInfo[Any, Any]", client.check(collision_pb.CollisionSync()))
+    assert method.input is collision_pb.CollisionSync
+    assert method.output is collision_pb.CollisionClient

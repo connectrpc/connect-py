@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package connectrpc.example;
+
+// Messages named like the classes generated for the Collision service.
+message CollisionSync {}
+message CollisionClient {}
+
+service Collision {
+  rpc Check(CollisionSync) returns (CollisionClient);
+}
