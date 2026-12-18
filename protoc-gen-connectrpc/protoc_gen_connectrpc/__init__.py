@@ -124,14 +124,16 @@ def _generate_file(f: File, desc: DescFile, options: Options) -> None:
     f.preamble(desc)
     if options.protobuf == _ProtobufOption.GOOGLE:
         f.print()
-        f.print("_DEFAULT_CODECS = ", _GOOGLE_PROTOBUF_CODECS, "()")
-        f.print("_PROTO_BINARY_CODEC = ", _GOOGLE_PROTOBUF_BINARY_CODEC, "()")
-        f.print("_GZIP_COMPRESSION = ", _GZIP_COMPRESSION, "()")
+        f.print(f.ident("_DEFAULT_CODECS"), " = ", _GOOGLE_PROTOBUF_CODECS, "()")
+        f.print(
+            f.ident("_PROTO_BINARY_CODEC"), " = ", _GOOGLE_PROTOBUF_BINARY_CODEC, "()"
+        )
+        f.print(f.ident("_GZIP_COMPRESSION"), " = ", _GZIP_COMPRESSION, "()")
         f.print()
     if any(
         _is_deprecated(s) or any(m.deprecated for m in s.methods) for s in desc.services
     ):
-        f.print(_DEPRECATED_ALIAS, " = ", _DEPRECATED)
+        f.print(f.ident(_DEPRECATED_ALIAS), " = ", _DEPRECATED)
         f.print()
     for service in desc.services:
         if not options.io or options.io == _IOOption.ASYNC:

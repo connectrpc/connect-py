@@ -14,17 +14,27 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\"connectrpc/example/collision.proto\x12\x12\x63onnectrpc.example\"\x0f\n\rCollisionSync\"\x11\n\x0f\x43ollisionClient2\\\n\tCollision\x12O\n\x05\x43heck\x12!.connectrpc.example.CollisionSync\x1a#.connectrpc.example.CollisionClientb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\"connectrpc/example/collision.proto\x12\x12\x63onnectrpc.example\"\x0f\n\rCollisionSync\"\x11\n\x0f\x43ollisionClient\"\r\n\x0b_deprecated\"\x11\n\x0f_DEFAULT_CODECS\"\x15\n\x13_PROTO_BINARY_CODEC\"\x13\n\x11_GZIP_COMPRESSION2\xe6\x02\n\tCollision\x12O\n\x05\x43heck\x12!.connectrpc.example.CollisionSync\x1a#.connectrpc.example.CollisionClient\x12S\n\nDeprecated\x12\x1f.connectrpc.example._deprecated\x1a\x1f.connectrpc.example._deprecated\"\x03\x88\x02\x01\x12V\n\x06\x43odecs\x12#.connectrpc.example._DEFAULT_CODECS\x1a\'.connectrpc.example._PROTO_BINARY_CODEC\x12[\n\x0b\x43ompression\x12%.connectrpc.example._GZIP_COMPRESSION\x1a%.connectrpc.example._GZIP_COMPRESSIONb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'connectrpc.example.collision_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
+  _globals['_COLLISION'].methods_by_name['Deprecated']._loaded_options = None
+  _globals['_COLLISION'].methods_by_name['Deprecated']._serialized_options = b'\210\002\001'
   _globals['_COLLISIONSYNC']._serialized_start=58
   _globals['_COLLISIONSYNC']._serialized_end=73
   _globals['_COLLISIONCLIENT']._serialized_start=75
   _globals['_COLLISIONCLIENT']._serialized_end=92
-  _globals['_COLLISION']._serialized_start=94
-  _globals['_COLLISION']._serialized_end=186
+  _globals['__DEPRECATED']._serialized_start=94
+  _globals['__DEPRECATED']._serialized_end=107
+  _globals['__DEFAULT_CODECS']._serialized_start=109
+  _globals['__DEFAULT_CODECS']._serialized_end=126
+  _globals['__PROTO_BINARY_CODEC']._serialized_start=128
+  _globals['__PROTO_BINARY_CODEC']._serialized_end=149
+  _globals['__GZIP_COMPRESSION']._serialized_start=151
+  _globals['__GZIP_COMPRESSION']._serialized_end=170
+  _globals['_COLLISION']._serialized_start=173
+  _globals['_COLLISION']._serialized_end=531
 # @@protoc_insertion_point(module_scope)

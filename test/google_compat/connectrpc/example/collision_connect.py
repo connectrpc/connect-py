@@ -22,8 +22,9 @@ from connectrpc.protocol import ProtocolType
 from connectrpc.server import ConnectASGIApplication, ConnectWSGIApplication, DEFAULT_READ_MAX_BYTES, Endpoint, EndpointSync
 from protobuf import DescService
 from pyqwest import Client, SyncClient
+from typing_extensions import deprecated
 
-from .collision_pb2 import CollisionClient as CollisionClient_, CollisionSync as CollisionSync_, DESCRIPTOR
+from .collision_pb2 import CollisionClient as CollisionClient_, CollisionSync as CollisionSync_, DESCRIPTOR, _DEFAULT_CODECS as _DEFAULT_CODECS_, _GZIP_COMPRESSION as _GZIP_COMPRESSION_, _PROTO_BINARY_CODEC as _PROTO_BINARY_CODEC_, _deprecated as _deprecated_
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable, Mapping
@@ -39,8 +40,20 @@ _DEFAULT_CODECS = google_protobuf_codecs()
 _PROTO_BINARY_CODEC = google_protobuf_binary_codec()
 _GZIP_COMPRESSION = GzipCompression()
 
+_deprecated = deprecated
+
 class Collision(Protocol):
     async def check(self, request: CollisionSync_, ctx: RequestContext[CollisionSync_, CollisionClient_], /) -> CollisionClient_:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    @_deprecated("connectrpc.example.Collision.Deprecated is deprecated.", category=None)
+    async def deprecated(self, request: _deprecated_, ctx: RequestContext[_deprecated_, _deprecated_], /) -> _deprecated_:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def codecs(self, request: _DEFAULT_CODECS_, ctx: RequestContext[_DEFAULT_CODECS_, _PROTO_BINARY_CODEC_], /) -> _PROTO_BINARY_CODEC_:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def compression(self, request: _GZIP_COMPRESSION_, ctx: RequestContext[_GZIP_COMPRESSION_, _GZIP_COMPRESSION_], /) -> _GZIP_COMPRESSION_:
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     @classmethod
@@ -87,6 +100,39 @@ class CollisionASGIApplication(ConnectASGIApplication[Collision]):
                     stream_type=StreamType.UNARY,
                 ),
                 function=service.check,
+            ),
+            "/connectrpc.example.Collision/Deprecated": Endpoint.unary(
+                method=MethodInfo(
+                    name="Deprecated",
+                    service_name="connectrpc.example.Collision",
+                    input=_deprecated_,
+                    output=_deprecated_,
+                    idempotency_level=IdempotencyLevel.UNKNOWN,
+                    stream_type=StreamType.UNARY,
+                ),
+                function=service.deprecated,
+            ),
+            "/connectrpc.example.Collision/Codecs": Endpoint.unary(
+                method=MethodInfo(
+                    name="Codecs",
+                    service_name="connectrpc.example.Collision",
+                    input=_DEFAULT_CODECS_,
+                    output=_PROTO_BINARY_CODEC_,
+                    idempotency_level=IdempotencyLevel.UNKNOWN,
+                    stream_type=StreamType.UNARY,
+                ),
+                function=service.codecs,
+            ),
+            "/connectrpc.example.Collision/Compression": Endpoint.unary(
+                method=MethodInfo(
+                    name="Compression",
+                    service_name="connectrpc.example.Collision",
+                    input=_GZIP_COMPRESSION_,
+                    output=_GZIP_COMPRESSION_,
+                    idempotency_level=IdempotencyLevel.UNKNOWN,
+                    stream_type=StreamType.UNARY,
+                ),
+                function=service.compression,
             ),
         }
 
@@ -136,9 +182,80 @@ class CollisionClient(ConnectClient):
             headers=headers,
             timeout_ms=timeout_ms,
         )
+    @_deprecated("connectrpc.example.Collision.Deprecated is deprecated.", category=None)
+    async def deprecated(
+        self,
+        request: _deprecated_,
+        *,
+        headers: Headers | Mapping[str, str] | None = None, 
+        timeout_ms: int | None = None,
+    ) -> _deprecated_:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="Deprecated",
+                service_name="connectrpc.example.Collision",
+                input=_deprecated_,
+                output=_deprecated_,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+                stream_type=StreamType.UNARY,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+    async def codecs(
+        self,
+        request: _DEFAULT_CODECS_,
+        *,
+        headers: Headers | Mapping[str, str] | None = None, 
+        timeout_ms: int | None = None,
+    ) -> _PROTO_BINARY_CODEC_:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="Codecs",
+                service_name="connectrpc.example.Collision",
+                input=_DEFAULT_CODECS_,
+                output=_PROTO_BINARY_CODEC_,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+                stream_type=StreamType.UNARY,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+    async def compression(
+        self,
+        request: _GZIP_COMPRESSION_,
+        *,
+        headers: Headers | Mapping[str, str] | None = None, 
+        timeout_ms: int | None = None,
+    ) -> _GZIP_COMPRESSION_:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="Compression",
+                service_name="connectrpc.example.Collision",
+                input=_GZIP_COMPRESSION_,
+                output=_GZIP_COMPRESSION_,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+                stream_type=StreamType.UNARY,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
 
 class CollisionSync(Protocol):
     def check(self, request: CollisionSync_, ctx: RequestContext[CollisionSync_, CollisionClient_], /) -> CollisionClient_:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    @_deprecated("connectrpc.example.Collision.Deprecated is deprecated.", category=None)
+    def deprecated(self, request: _deprecated_, ctx: RequestContext[_deprecated_, _deprecated_], /) -> _deprecated_:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def codecs(self, request: _DEFAULT_CODECS_, ctx: RequestContext[_DEFAULT_CODECS_, _PROTO_BINARY_CODEC_], /) -> _PROTO_BINARY_CODEC_:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def compression(self, request: _GZIP_COMPRESSION_, ctx: RequestContext[_GZIP_COMPRESSION_, _GZIP_COMPRESSION_], /) -> _GZIP_COMPRESSION_:
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     @classmethod
@@ -179,6 +296,39 @@ class CollisionWSGIApplication(ConnectWSGIApplication[CollisionSync]):
                     stream_type=StreamType.UNARY,
                 ),
                 function=service.check,
+            ),
+            "/connectrpc.example.Collision/Deprecated": EndpointSync.unary(
+                method=MethodInfo(
+                    name="Deprecated",
+                    service_name="connectrpc.example.Collision",
+                    input=_deprecated_,
+                    output=_deprecated_,
+                    idempotency_level=IdempotencyLevel.UNKNOWN,
+                    stream_type=StreamType.UNARY,
+                ),
+                function=service.deprecated,
+            ),
+            "/connectrpc.example.Collision/Codecs": EndpointSync.unary(
+                method=MethodInfo(
+                    name="Codecs",
+                    service_name="connectrpc.example.Collision",
+                    input=_DEFAULT_CODECS_,
+                    output=_PROTO_BINARY_CODEC_,
+                    idempotency_level=IdempotencyLevel.UNKNOWN,
+                    stream_type=StreamType.UNARY,
+                ),
+                function=service.codecs,
+            ),
+            "/connectrpc.example.Collision/Compression": EndpointSync.unary(
+                method=MethodInfo(
+                    name="Compression",
+                    service_name="connectrpc.example.Collision",
+                    input=_GZIP_COMPRESSION_,
+                    output=_GZIP_COMPRESSION_,
+                    idempotency_level=IdempotencyLevel.UNKNOWN,
+                    stream_type=StreamType.UNARY,
+                ),
+                function=service.compression,
             ),
         }
 
@@ -222,6 +372,67 @@ class CollisionClientSync(ConnectClientSync):
                 service_name="connectrpc.example.Collision",
                 input=CollisionSync_,
                 output=CollisionClient_,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+                stream_type=StreamType.UNARY,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+    @_deprecated("connectrpc.example.Collision.Deprecated is deprecated.", category=None)
+    def deprecated(
+        self,
+        request: _deprecated_,
+        *,
+        headers: Headers | Mapping[str, str] | None = None, 
+        timeout_ms: int | None = None,
+    ) -> _deprecated_:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="Deprecated",
+                service_name="connectrpc.example.Collision",
+                input=_deprecated_,
+                output=_deprecated_,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+                stream_type=StreamType.UNARY,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+    def codecs(
+        self,
+        request: _DEFAULT_CODECS_,
+        *,
+        headers: Headers | Mapping[str, str] | None = None, 
+        timeout_ms: int | None = None,
+    ) -> _PROTO_BINARY_CODEC_:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="Codecs",
+                service_name="connectrpc.example.Collision",
+                input=_DEFAULT_CODECS_,
+                output=_PROTO_BINARY_CODEC_,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+                stream_type=StreamType.UNARY,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+    def compression(
+        self,
+        request: _GZIP_COMPRESSION_,
+        *,
+        headers: Headers | Mapping[str, str] | None = None, 
+        timeout_ms: int | None = None,
+    ) -> _GZIP_COMPRESSION_:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="Compression",
+                service_name="connectrpc.example.Collision",
+                input=_GZIP_COMPRESSION_,
+                output=_GZIP_COMPRESSION_,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
                 stream_type=StreamType.UNARY,
             ),

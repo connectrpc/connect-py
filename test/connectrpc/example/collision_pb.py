@@ -22,7 +22,8 @@ _CollisionSyncFields: TypeAlias = NoReturn
 
 class CollisionSync(Message[_CollisionSyncFields]):
     """
-    Messages named like the classes generated for the Collision service.
+    Messages named like the classes and module-level names generated for the
+    Collision service.
 
     ```proto
     message connectrpc.example.CollisionSync
@@ -56,13 +57,89 @@ class CollisionClient(Message[_CollisionClientFields]):
         ) -> None:
             pass
 
+_pb__deprecatedFields: TypeAlias = NoReturn
+
+class pb__deprecated(Message[_pb__deprecatedFields]):
+    """
+    ```proto
+    message connectrpc.example._deprecated
+    ```
+    """
+
+    __slots__ = ()
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+        ) -> None:
+            pass
+
+_pb__DEFAULT_CODECSFields: TypeAlias = NoReturn
+
+class pb__DEFAULT_CODECS(Message[_pb__DEFAULT_CODECSFields]):
+    """
+    ```proto
+    message connectrpc.example._DEFAULT_CODECS
+    ```
+    """
+
+    __slots__ = ()
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+        ) -> None:
+            pass
+
+_pb__PROTO_BINARY_CODECFields: TypeAlias = NoReturn
+
+class pb__PROTO_BINARY_CODEC(Message[_pb__PROTO_BINARY_CODECFields]):
+    """
+    ```proto
+    message connectrpc.example._PROTO_BINARY_CODEC
+    ```
+    """
+
+    __slots__ = ()
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+        ) -> None:
+            pass
+
+_pb__GZIP_COMPRESSIONFields: TypeAlias = NoReturn
+
+class pb__GZIP_COMPRESSION(Message[_pb__GZIP_COMPRESSIONFields]):
+    """
+    ```proto
+    message connectrpc.example._GZIP_COMPRESSION
+    ```
+    """
+
+    __slots__ = ()
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+        ) -> None:
+            pass
+
 
 _DESC = file_desc(
-    b'\n"connectrpc/example/collision.proto\x12\x12connectrpc.example"\x0f\n\rCollisionSync"\x11\n\x0fCollisionClient2\\\n\tCollision\x12O\n\x05Check\x12!.connectrpc.example.CollisionSync\x1a#.connectrpc.example.CollisionClientb\x06proto3',
+    b'\n"connectrpc/example/collision.proto\x12\x12connectrpc.example"\x0f\n\rCollisionSync"\x11\n\x0fCollisionClient"\r\n\x0b_deprecated"\x11\n\x0f_DEFAULT_CODECS"\x15\n\x13_PROTO_BINARY_CODEC"\x13\n\x11_GZIP_COMPRESSION2\xe6\x02\n\tCollision\x12O\n\x05Check\x12!.connectrpc.example.CollisionSync\x1a#.connectrpc.example.CollisionClient\x12S\n\nDeprecated\x12\x1f.connectrpc.example._deprecated\x1a\x1f.connectrpc.example._deprecated"\x03\x88\x02\x01\x12V\n\x06Codecs\x12#.connectrpc.example._DEFAULT_CODECS\x1a\'.connectrpc.example._PROTO_BINARY_CODEC\x12[\n\x0bCompression\x12%.connectrpc.example._GZIP_COMPRESSION\x1a%.connectrpc.example._GZIP_COMPRESSIONb\x06proto3',
     [],
     {
         "CollisionSync": CollisionSync,
         "CollisionClient": CollisionClient,
+        "_deprecated": pb__deprecated,
+        "_DEFAULT_CODECS": pb__DEFAULT_CODECS,
+        "_PROTO_BINARY_CODEC": pb__PROTO_BINARY_CODEC,
+        "_GZIP_COMPRESSION": pb__GZIP_COMPRESSION,
     },
 )
 

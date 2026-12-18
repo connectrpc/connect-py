@@ -11,3 +11,19 @@ class CollisionSync(_message.Message):
 class CollisionClient(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
+
+class _deprecated(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class _DEFAULT_CODECS(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class _PROTO_BINARY_CODEC(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class _GZIP_COMPRESSION(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
