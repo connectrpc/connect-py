@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package connectrpc.example;
+
+// Messages named like the classes and module-level names generated for the
+// Collision service.
+message CollisionSync {}
+message CollisionClient {}
+message _deprecated {}
+message _DEFAULT_CODECS {}
+message _PROTO_BINARY_CODEC {}
+message _GZIP_COMPRESSION {}
+
+service Collision {
+  rpc Check(CollisionSync) returns (CollisionClient);
+  rpc Deprecated(_deprecated) returns (_deprecated) {
+    option deprecated = true;
+  }
+  rpc Codecs(_DEFAULT_CODECS) returns (_PROTO_BINARY_CODEC);
+  rpc Compression(_GZIP_COMPRESSION) returns (_GZIP_COMPRESSION);
+}

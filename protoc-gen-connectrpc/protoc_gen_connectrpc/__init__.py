@@ -121,17 +121,24 @@ def _generate(schema: Schema[Options]) -> None:
 
 
 def _generate_file(f: File, desc: DescFile, options: Options) -> None:
+    # Mark private variables with f.ident because they may clash with imports in
+    # protobuf=google mode.
+    default_codecs = f.ident("_DEFAULT_CODECS")
+    proto_binary_codec = f.ident("_PROTO_BINARY_CODEC")
+    gzip_compression = f.ident("_GZIP_COMPRESSION")
+    deprecated_alias = f.ident(_DEPRECATED_ALIAS)
+
     f.preamble(desc)
     if options.protobuf == _ProtobufOption.GOOGLE:
         f.print()
-        f.print("_DEFAULT_CODECS = ", _GOOGLE_PROTOBUF_CODECS, "()")
-        f.print("_PROTO_BINARY_CODEC = ", _GOOGLE_PROTOBUF_BINARY_CODEC, "()")
-        f.print("_GZIP_COMPRESSION = ", _GZIP_COMPRESSION, "()")
+        f.print(default_codecs, " = ", _GOOGLE_PROTOBUF_CODECS, "()")
+        f.print(proto_binary_codec, " = ", _GOOGLE_PROTOBUF_BINARY_CODEC, "()")
+        f.print(gzip_compression, " = ", _GZIP_COMPRESSION, "()")
         f.print()
     if any(
         _is_deprecated(s) or any(m.deprecated for m in s.methods) for s in desc.services
     ):
-        f.print(_DEPRECATED_ALIAS, " = ", _DEPRECATED)
+        f.print(deprecated_alias, " = ", _DEPRECATED)
         f.print()
     for service in desc.services:
         if not options.io or options.io == _IOOption.ASYNC:
@@ -146,7 +153,7 @@ def _generate_async_stubs(f: File, service: DescService, options: Options) -> No
         "_DEFAULT_CODECS" if options.protobuf == _ProtobufOption.GOOGLE else "None"
     )
     _maybe_print_deprecated(f, service)
-    with f.scope("class ", service_name, "(", _PROTOCOL, "):"):
+    with f.scope("class ", f.ident(service_name), "(", _PROTOCOL, "):"):
         _print_docstring(f, service)
         if not service.methods and options.protobuf == _ProtobufOption.GOOGLE:
             f.print("pass")
@@ -184,8 +191,8 @@ def _generate_async_stubs(f: File, service: DescService, options: Options) -> No
     _maybe_print_deprecated(f, service)
     with f.scope(
         "class ",
-        service_name,
-        "ASGIApplication(",
+        f.ident(f"{service_name}ASGIApplication"),
+        "(",
         _CONNECT_ASGI_APPLICATION,
         "[",
         service_name,
@@ -237,7 +244,9 @@ def _generate_async_stubs(f: File, service: DescService, options: Options) -> No
     f.print()
     f.print()
     _maybe_print_deprecated(f, service)
-    with f.scope("class ", service_name, "Client(", _CONNECT_CLIENT, "):"):
+    with f.scope(
+        "class ", f.ident(f"{service_name}Client"), "(", _CONNECT_CLIENT, "):"
+    ):
         _print_docstring(f, service)
 
         if options.protobuf == _ProtobufOption.GOOGLE:
@@ -314,7 +323,7 @@ def _generate_sync_stubs(f: File, service: DescService, options: Options) -> Non
         "_DEFAULT_CODECS" if options.protobuf == _ProtobufOption.GOOGLE else "None"
     )
     _maybe_print_deprecated(f, service)
-    with f.scope("class ", service_name, "Sync(", _PROTOCOL, "):"):
+    with f.scope("class ", f.ident(f"{service_name}Sync"), "(", _PROTOCOL, "):"):
         _print_docstring(f, service)
         if not service.methods and options.protobuf == _ProtobufOption.GOOGLE:
             f.print("pass")
@@ -351,8 +360,8 @@ def _generate_sync_stubs(f: File, service: DescService, options: Options) -> Non
     _maybe_print_deprecated(f, service)
     with f.scope(
         "class ",
-        service_name,
-        "WSGIApplication(",
+        f.ident(f"{service_name}WSGIApplication"),
+        "(",
         _CONNECT_WSGI_APPLICATION,
         "[",
         service_name,
@@ -384,7 +393,9 @@ def _generate_sync_stubs(f: File, service: DescService, options: Options) -> Non
     f.print()
     f.print()
     _maybe_print_deprecated(f, service)
-    with f.scope("class ", service_name, "ClientSync(", _CONNECT_CLIENT_SYNC, "):"):
+    with f.scope(
+        "class ", f.ident(f"{service_name}ClientSync"), "(", _CONNECT_CLIENT_SYNC, "):"
+    ):
         _print_docstring(f, service)
 
         if options.protobuf == _ProtobufOption.GOOGLE:
