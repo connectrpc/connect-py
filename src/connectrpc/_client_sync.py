@@ -82,7 +82,7 @@ class ConnectClientSync:
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
         send_compression: Compression | None = None,
-        compress_min_bytes: int = 1024,
+        compress_min_bytes: int = 0,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
         interceptors: Iterable[InterceptorSync] = (),
@@ -115,8 +115,7 @@ class ConnectClientSync:
             send_compression: Compression algorithm to use for sending requests. If unset,
                               requests are not compressed.
             compress_min_bytes: Request messages smaller than this many bytes are sent
-                                uncompressed. If unset, defaults to 1024. If set to 0, every
-                                request message is compressed.
+                                uncompressed. If unset, every request message is compressed.
             timeout_ms: The timeout for requests in milliseconds.
             read_max_bytes: The maximum number of bytes to read from the response.
             interceptors: A list of interceptors to apply to requests.

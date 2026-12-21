@@ -56,7 +56,7 @@ class ServerReflectionASGIApplication(ConnectASGIApplication[ServerReflection]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
-        compress_min_bytes: int = 1024,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -128,7 +128,7 @@ class ServerReflectionWSGIApplication(ConnectWSGIApplication[ServerReflectionSyn
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
-        compress_min_bytes: int = 1024,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None:

@@ -209,7 +209,7 @@ def _generate_async_stubs(f: File, service: DescService, options: Options) -> No
             f.print("interceptors: ", _ITERABLE, "[", _INTERCEPTOR, "] = (),")
             f.print("read_max_bytes: int | None = ", _DEFAULT_READ_MAX_BYTES, ",")
             f.print("compressions: ", _ITERABLE, "[", _COMPRESSION, "] | None = None,")
-            f.print("compress_min_bytes: int = 1024,")
+            f.print("compress_min_bytes: int = 0,")
             f.print(
                 "codecs: ",
                 _ITERABLE,
@@ -372,7 +372,7 @@ def _generate_sync_stubs(f: File, service: DescService, options: Options) -> Non
             f.print("interceptors: ", _ITERABLE, "[", _INTERCEPTOR_SYNC, "] = (),")
             f.print("read_max_bytes: int | None = ", _DEFAULT_READ_MAX_BYTES, ",")
             f.print("compressions: ", _ITERABLE, "[", _COMPRESSION, "] | None = None,")
-            f.print("compress_min_bytes: int = 1024,")
+            f.print("compress_min_bytes: int = 0,")
             f.print(
                 "codecs: ", _ITERABLE, "[", _CODEC, "] | None = ", default_codecs, ","
             )
@@ -468,7 +468,7 @@ def _print_google_compat_client_init(
             "accept_compression: ", _ITERABLE, "[", _COMPRESSION, "] | None = None,"
         )
         f.print("send_compression: ", _COMPRESSION, " | None = None,")
-        f.print("compress_min_bytes: int = 1024,")
+        f.print("compress_min_bytes: int = 0,")
         f.print("timeout_ms: int | None = None,")
         f.print("read_max_bytes: int | None = None,")
         f.print("interceptors: ", _ITERABLE, "[", interceptor_type, "] = (),")

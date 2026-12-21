@@ -311,7 +311,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
-        compress_min_bytes: int = 1024,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -332,7 +332,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
-        compress_min_bytes: int = 1024,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -349,7 +349,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
-        compress_min_bytes: int = 1024,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -369,9 +369,8 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
             compressions: Supported compression algorithms. If unset, defaults to gzip.
                           If set to empty, disables compression.
             compress_min_bytes: Response messages smaller than this many bytes are sent
-                                uncompressed. If unset, defaults to 1024. If set to 0, every
-                                response message is compressed once compression is
-                                negotiated.
+                                uncompressed. If unset, every response message is compressed
+                                once compression is negotiated.
             codecs: The codecs supported by the server. If unset, defaults to Protocol Buffers
                     binary and JSON codecs.
             timeout: The maximum time to handle a request in seconds. A request from the

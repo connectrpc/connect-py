@@ -172,7 +172,7 @@ class EnvelopeWriter(ABC, Generic[_T]):
         self,
         codec: Codec[_T, Any],
         compression: Compression | None,
-        compress_min_bytes: int = 1024,
+        compress_min_bytes: int = 0,
     ) -> None:
         self._codec = codec
         self._compression = (

@@ -210,7 +210,7 @@ class _RecordingGzip(GzipCompression):
         # The request is 2 bytes and the response 8.
         pytest.param(5, True, id="response"),
         pytest.param(1000, False, id="none"),
-        pytest.param(None, False, id="default"),
+        pytest.param(None, True, id="default"),
     ],
 )
 async def test_compress_min_bytes(
@@ -328,9 +328,7 @@ def test_stream_accept_compression_multiple_lines(
 # Only ASGI keeps the lines apart: WSGI servers fold them into one environ value.
 @pytest.mark.anyio
 async def test_unary_accept_compression_multiple_lines() -> None:
-    transport = ASGITransport(
-        HaberdasherASGIApplication(_BlueHaberdasher(), compress_min_bytes=0)
-    )
+    transport = ASGITransport(HaberdasherASGIApplication(_BlueHaberdasher()))
     res = await Client(transport).execute(
         method="POST",
         url="http://localhost/connectrpc.example.Haberdasher/MakeHat",
