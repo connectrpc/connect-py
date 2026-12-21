@@ -15,4 +15,4 @@ on:
       - synchronize
 jobs:
   lint:
-    uses: bufbuild/base-workflows/.github/workflows/pr-title.yaml@7c0b54b718244c78f00037343ff7cb33ef7caca9 # main
+    uses: bufbuild/base-workflows/.github/workflows/pr-title.yaml@d99f6ea3b78e863557f29a578c5929cc7f7af589 # main
