@@ -55,6 +55,7 @@ class DeprecatedServiceASGIApplication(ConnectASGIApplication[DeprecatedService]
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -67,6 +68,7 @@ class DeprecatedServiceASGIApplication(ConnectASGIApplication[DeprecatedService]
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
             websocket=websocket,
@@ -123,6 +125,7 @@ class DeprecatedServiceWSGIApplication(ConnectWSGIApplication[DeprecatedServiceS
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None:
@@ -132,6 +135,7 @@ class DeprecatedServiceWSGIApplication(ConnectWSGIApplication[DeprecatedServiceS
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
         )
@@ -200,6 +204,7 @@ class ServiceWithDeprecatedMethodsASGIApplication(ConnectASGIApplication[Service
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -212,6 +217,7 @@ class ServiceWithDeprecatedMethodsASGIApplication(ConnectASGIApplication[Service
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
             websocket=websocket,
@@ -352,6 +358,7 @@ class ServiceWithDeprecatedMethodsWSGIApplication(ConnectWSGIApplication[Service
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None:
@@ -361,6 +368,7 @@ class ServiceWithDeprecatedMethodsWSGIApplication(ConnectWSGIApplication[Service
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
         )

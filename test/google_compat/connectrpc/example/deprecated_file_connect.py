@@ -15,7 +15,6 @@ from connectrpc._codegen import google_file_desc
 from connectrpc.client import ConnectClient, ConnectClientSync
 from connectrpc.code import Code
 from connectrpc.compat import google_protobuf_binary_codec, google_protobuf_codecs
-from connectrpc.compression.gzip import GzipCompression
 from connectrpc.errors import ConnectError
 from connectrpc.method import IdempotencyLevel, MethodInfo, StreamType
 from connectrpc.protocol import ProtocolType
@@ -38,7 +37,6 @@ if TYPE_CHECKING:
 
 _DEFAULT_CODECS = google_protobuf_codecs()
 _PROTO_BINARY_CODEC = google_protobuf_binary_codec()
-_GZIP_COMPRESSION = GzipCompression()
 
 _deprecated = deprecated
 
@@ -64,6 +62,7 @@ class DeprecatedFileServiceASGIApplication(ConnectASGIApplication[DeprecatedFile
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = _DEFAULT_CODECS,
         timeout: float | None = None,
         websocket: bool = False,
@@ -76,6 +75,7 @@ class DeprecatedFileServiceASGIApplication(ConnectASGIApplication[DeprecatedFile
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
             websocket=websocket,
@@ -111,7 +111,8 @@ class DeprecatedFileServiceClient(ConnectClient):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
+        compress_min_bytes: int = 0,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
         interceptors: Iterable[Interceptor] = (),
@@ -123,6 +124,7 @@ class DeprecatedFileServiceClient(ConnectClient):
             protocol=protocol,
             accept_compression=accept_compression,
             send_compression=send_compression,
+            compress_min_bytes=compress_min_bytes,
             timeout_ms=timeout_ms,
             read_max_bytes=read_max_bytes,
             interceptors=interceptors,
@@ -171,6 +173,7 @@ class DeprecatedFileServiceWSGIApplication(ConnectWSGIApplication[DeprecatedFile
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = _DEFAULT_CODECS,
         timeout: float | None = None,
     ) -> None:
@@ -180,6 +183,7 @@ class DeprecatedFileServiceWSGIApplication(ConnectWSGIApplication[DeprecatedFile
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
         )
@@ -212,7 +216,8 @@ class DeprecatedFileServiceClientSync(ConnectClientSync):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
+        compress_min_bytes: int = 0,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
         interceptors: Iterable[InterceptorSync] = (),
@@ -224,6 +229,7 @@ class DeprecatedFileServiceClientSync(ConnectClientSync):
             protocol=protocol,
             accept_compression=accept_compression,
             send_compression=send_compression,
+            compress_min_bytes=compress_min_bytes,
             timeout_ms=timeout_ms,
             read_max_bytes=read_max_bytes,
             interceptors=interceptors,

@@ -16,6 +16,7 @@ from . import _server_shared
 from ._codec import Codec, get_default_codecs
 from ._codegen import method_local_name
 from ._compression import (
+    _identity as _identity_compression,
     negotiate_compression,
     resolve_compressions,
     unknown_compression_error,
@@ -265,6 +266,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None: ...
@@ -281,6 +283,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None: ...
@@ -294,6 +297,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None:
@@ -309,6 +313,9 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
             read_max_bytes: Maximum size of request messages.
             compressions: Supported compression algorithms. If unset, defaults to gzip.
                           If set to empty, disables compression.
+            compress_min_bytes: Response messages smaller than this many bytes are sent
+                                uncompressed. If unset, every response message is compressed
+                                once compression is negotiated.
             codecs: The codecs supported by the server. If unset, defaults to Protocol Buffers
                     binary and JSON codecs.
             timeout: The maximum time to handle a request in seconds. A request from the
@@ -362,6 +369,7 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         self._timeout = timeout
         self._read_max_bytes = read_max_bytes
         self._compressions = resolve_compressions(compressions)
+        self._compress_min_bytes = compress_min_bytes
         codecs = codecs if codecs is not None else get_default_codecs()
         self._codecs = {codec.name(): codec for codec in codecs}
 
@@ -462,7 +470,9 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
                     protocol,
                     codec,
                     resp_compression,
-                    protocol.create_envelope_writer(codec, resp_compression),
+                    protocol.create_envelope_writer(
+                        codec, resp_compression, self._compress_min_bytes
+                    ),
                 )
                 if isinstance(protocol, ConnectServerProtocol):
                     # Connect reports a stream's errors in its end-stream message,
@@ -587,7 +597,11 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
 
         # Handle compression if accepted
         accept_encoding = headers.getall("accept-encoding")
-        compression = negotiate_compression(accept_encoding, self._compressions)
+        compression = (
+            negotiate_compression(accept_encoding, self._compressions)
+            if len(res_bytes) >= self._compress_min_bytes
+            else _identity_compression
+        )
         res_bytes = compression.compress(res_bytes)
         response_headers = prepare_response_headers(base_headers, compression.name())
 

@@ -97,6 +97,7 @@ class HealthASGIApplication(ConnectASGIApplication[Health]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -109,6 +110,7 @@ class HealthASGIApplication(ConnectASGIApplication[Health]):
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
             websocket=websocket,
@@ -290,6 +292,7 @@ class HealthWSGIApplication(ConnectWSGIApplication[HealthSync]):
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None:
@@ -299,6 +302,7 @@ class HealthWSGIApplication(ConnectWSGIApplication[HealthSync]):
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
         )

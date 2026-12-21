@@ -38,8 +38,16 @@ EXTRA = {
         # The package needs changes to connectrpc that are not released yet.
         "dist/connectrpc-*.whl",
     ],
-    "connectrpc_grpchealth": [*_trio_floors],
-    "connectrpc_grpcreflect": [*_trio_floors],
+    "connectrpc_grpchealth": [
+        *_trio_floors,
+        # The generated code needs changes to connectrpc that are not released yet.
+        "dist/connectrpc-*.whl",
+    ],
+    "connectrpc_grpcreflect": [
+        *_trio_floors,
+        # The generated code needs changes to connectrpc that are not released yet.
+        "dist/connectrpc-*.whl",
+    ],
     "connectrpc_otel": [
         *_trio_floors,
         # The tests need this repository's connectrpc.

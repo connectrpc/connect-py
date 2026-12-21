@@ -185,6 +185,7 @@ class ConformanceServiceASGIApplication(ConnectASGIApplication[ConformanceServic
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -197,6 +198,7 @@ class ConformanceServiceASGIApplication(ConnectASGIApplication[ConformanceServic
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
             websocket=websocket,
@@ -607,6 +609,7 @@ class ConformanceServiceWSGIApplication(ConnectWSGIApplication[ConformanceServic
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
     ) -> None:
@@ -616,6 +619,7 @@ class ConformanceServiceWSGIApplication(ConnectWSGIApplication[ConformanceServic
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
         )

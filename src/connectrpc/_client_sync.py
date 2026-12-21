@@ -10,7 +10,7 @@ from connectrpc._protocol_grpc import GRPCClientProtocol, GRPCWebClientProtocol
 
 from . import _client_shared
 from ._codec import proto_binary_codec
-from ._compression import IdentityCompression, _gzip, resolve_compressions
+from ._compression import IdentityCompression, resolve_compressions
 from ._interceptor_sync import (
     BidiStreamInterceptorSync,
     ClientStreamInterceptorSync,
@@ -81,7 +81,8 @@ class ConnectClientSync:
         codec: Codec | None = None,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _gzip,
+        send_compression: Compression | None = None,
+        compress_min_bytes: int = 0,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
         interceptors: Iterable[InterceptorSync] = (),
@@ -112,7 +113,9 @@ class ConnectClientSync:
             accept_compression: Compression algorithms to accept from the server. If unset,
                                 defaults to gzip. If set to empty, disables response compression.
             send_compression: Compression algorithm to use for sending requests. If unset,
-                              defaults to gzip. If set to None, disables request compression.
+                              requests are not compressed.
+            compress_min_bytes: Request messages smaller than this many bytes are sent
+                                uncompressed. If unset, every request message is compressed.
             timeout_ms: The timeout for requests in milliseconds.
             read_max_bytes: The maximum number of bytes to read from the response.
             interceptors: A list of interceptors to apply to requests.
@@ -126,6 +129,7 @@ class ConnectClientSync:
         self._response_compressions = resolve_compressions(accept_compression)
         self._accept_compression_header = ",".join(self._response_compressions.keys())
         self._send_compression = send_compression or IdentityCompression()
+        self._compress_min_bytes = compress_min_bytes
         if http_client:
             self._http_client = http_client
         else:
@@ -306,8 +310,10 @@ class ConnectClientSync:
 
         try:
             request_data = self._codec.encode(request)
-            if self._send_compression:
+            if len(request_data) >= self._compress_min_bytes:
                 request_data = self._send_compression.compress(request_data)
+            else:
+                request_headers.pop("content-encoding", None)
 
             content = request_data
             if ctx.http_method == "GET":
@@ -378,7 +384,7 @@ class ConnectClientSync:
         resp: SyncResponse | None = None
         try:
             request_data = _request_content(
-                request, self._codec, self._send_compression
+                request, self._codec, self._send_compression, self._compress_min_bytes
             )
 
             with self._http_client.stream(
@@ -448,18 +454,24 @@ class ConnectClientSync:
 
 
 def _request_content(
-    msgs: Iterator[Any] | list[Any], codec: Codec, compression: Compression | None
+    msgs: Iterator[Any] | list[Any],
+    codec: Codec,
+    compression: Compression | None,
+    compress_min_bytes: int,
 ) -> bytes | Iterator[bytes]:
     if isinstance(msgs, list):
-        writer = ConnectEnvelopeWriter(codec, compression)
+        writer = ConnectEnvelopeWriter(codec, compression, compress_min_bytes)
         return b"".join(writer.write(msg) for msg in msgs)
-    return _streaming_request_content(msgs, codec, compression)
+    return _streaming_request_content(msgs, codec, compression, compress_min_bytes)
 
 
 def _streaming_request_content(
-    msgs: Iterator[Any], codec: Codec, compression: Compression | None
+    msgs: Iterator[Any],
+    codec: Codec,
+    compression: Compression | None,
+    compress_min_bytes: int,
 ) -> Iterator[bytes]:
-    writer = ConnectEnvelopeWriter(codec, compression)
+    writer = ConnectEnvelopeWriter(codec, compression, compress_min_bytes)
     for msg in msgs:
         yield writer.write(msg)
 

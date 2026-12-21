@@ -15,6 +15,7 @@ from typing_extensions import deprecated
 from ._codec import Codec, get_default_codecs
 from ._codegen import method_local_name
 from ._compression import (
+    _identity as _identity_compression,
     negotiate_compression,
     resolve_compressions,
     unknown_compression_error,
@@ -182,17 +183,24 @@ class _UnaryResponse:
 
     codec: Codec
     compression: Compression
+    compress_min_bytes: int
 
     async def send(
         self, send: _ResponseSender, response_data: object, ctx: RequestContext
     ) -> None:
-        res_bytes = self.compression.compress(self.codec.encode(response_data))
+        res_bytes = self.codec.encode(response_data)
+        compression = (
+            self.compression
+            if len(res_bytes) >= self.compress_min_bytes
+            else _identity_compression
+        )
+        res_bytes = compression.compress(res_bytes)
         headers: list[tuple[bytes, bytes]] = [
             (
                 b"content-type",
                 f"{CONNECT_UNARY_CONTENT_TYPE_PREFIX}{self.codec.name()}".encode(),
             ),
-            (b"content-encoding", self.compression.name().encode()),
+            (b"content-encoding", compression.name().encode()),
             (b"vary", b"Accept-Encoding"),
         ]
         _add_context_headers(headers, ctx)
@@ -303,6 +311,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -323,6 +332,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -339,6 +349,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = None,
         timeout: float | None = None,
         websocket: bool = False,
@@ -357,6 +368,9 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
             read_max_bytes: Maximum size of request messages.
             compressions: Supported compression algorithms. If unset, defaults to gzip.
                           If set to empty, disables compression.
+            compress_min_bytes: Response messages smaller than this many bytes are sent
+                                uncompressed. If unset, every response message is compressed
+                                once compression is negotiated.
             codecs: The codecs supported by the server. If unset, defaults to Protocol Buffers
                     binary and JSON codecs.
             timeout: The maximum time to handle a request in seconds. A request from the
@@ -412,6 +426,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         self._timeout = timeout
         self._read_max_bytes = read_max_bytes
         self._compressions = resolve_compressions(compressions)
+        self._compress_min_bytes = compress_min_bytes
         codecs = codecs if codecs is not None else get_default_codecs()
         self._codecs = {codec.name(): codec for codec in codecs}
         self._websocket = websocket
@@ -586,7 +601,9 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                             protocol,
                             codec,
                             resp_compression,
-                            protocol.create_envelope_writer(codec, resp_compression),
+                            protocol.create_envelope_writer(
+                                codec, resp_compression, self._compress_min_bytes
+                            ),
                             websocket=websocket,
                         )
                         if isinstance(protocol, ConnectServerProtocol):
@@ -637,6 +654,7 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
                             negotiate_compression(
                                 headers.getall("accept-encoding"), self._compressions
                             ),
+                            self._compress_min_bytes,
                         )
                         await metadata_run.start()
                         response_data = await self._call_unary(

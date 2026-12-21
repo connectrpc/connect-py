@@ -168,20 +168,31 @@ class EnvelopeReader(Generic[_RES]):
 
 
 class EnvelopeWriter(ABC, Generic[_T]):
-    def __init__(self, codec: Codec[_T, Any], compression: Compression | None) -> None:
+    def __init__(
+        self,
+        codec: Codec[_T, Any],
+        compression: Compression | None,
+        compress_min_bytes: int = 0,
+    ) -> None:
         self._codec = codec
-        self._compression = compression
-        self._prefix = (
-            0 if not compression or isinstance(compression, IdentityCompression) else 1
+        self._compression = (
+            None
+            if compression is None or isinstance(compression, IdentityCompression)
+            else compression
         )
+        self._compress_min_bytes = compress_min_bytes
 
     def write(self, message: _T) -> bytes:
-        data = self._codec.encode(message)
-        if self._compression:
-            data = self._compression.compress(data)
+        flags, data = self._compress(self._codec.encode(message))
         # This copies data into the final envelope, but it is still better than issuing
         # I/O multiple times for small prefix / length elements.
-        return struct.pack(">BI", self._prefix, len(data)) + data
+        return struct.pack(">BI", flags, len(data)) + data
+
+    def _compress(self, data: bytes) -> tuple[int, bytes]:
+        """Compress data if it is large enough, returning it with its envelope flags."""
+        if self._compression is None or len(data) < self._compress_min_bytes:
+            return 0, data
+        return 1, self._compression.compress(data)
 
     @abstractmethod
     def end(

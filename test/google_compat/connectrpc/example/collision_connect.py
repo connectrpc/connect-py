@@ -15,7 +15,6 @@ from connectrpc._codegen import google_file_desc
 from connectrpc.client import ConnectClient, ConnectClientSync
 from connectrpc.code import Code
 from connectrpc.compat import google_protobuf_binary_codec, google_protobuf_codecs
-from connectrpc.compression.gzip import GzipCompression
 from connectrpc.errors import ConnectError
 from connectrpc.method import IdempotencyLevel, MethodInfo, StreamType
 from connectrpc.protocol import ProtocolType
@@ -24,7 +23,7 @@ from protobuf import DescService
 from pyqwest import Client, SyncClient
 from typing_extensions import deprecated
 
-from .collision_pb2 import CollisionClient as CollisionClient_, CollisionSync as CollisionSync_, DESCRIPTOR, _DEFAULT_CODECS as _DEFAULT_CODECS_, _GZIP_COMPRESSION as _GZIP_COMPRESSION_, _PROTO_BINARY_CODEC as _PROTO_BINARY_CODEC_, _deprecated as _deprecated_
+from .collision_pb2 import CollisionClient as CollisionClient_, CollisionSync as CollisionSync_, DESCRIPTOR, _DEFAULT_CODECS as _DEFAULT_CODECS_, _GZIP_COMPRESSION, _PROTO_BINARY_CODEC as _PROTO_BINARY_CODEC_, _deprecated as _deprecated_
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable, Mapping
@@ -38,7 +37,6 @@ if TYPE_CHECKING:
 
 _DEFAULT_CODECS = google_protobuf_codecs()
 _PROTO_BINARY_CODEC = google_protobuf_binary_codec()
-_GZIP_COMPRESSION = GzipCompression()
 
 _deprecated = deprecated
 
@@ -53,7 +51,7 @@ class Collision(Protocol):
     async def codecs(self, request: _DEFAULT_CODECS_, ctx: RequestContext[_DEFAULT_CODECS_, _PROTO_BINARY_CODEC_], /) -> _PROTO_BINARY_CODEC_:
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
-    async def compression(self, request: _GZIP_COMPRESSION_, ctx: RequestContext[_GZIP_COMPRESSION_, _GZIP_COMPRESSION_], /) -> _GZIP_COMPRESSION_:
+    async def compression(self, request: _GZIP_COMPRESSION, ctx: RequestContext[_GZIP_COMPRESSION, _GZIP_COMPRESSION], /) -> _GZIP_COMPRESSION:
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     @classmethod
@@ -69,6 +67,7 @@ class CollisionASGIApplication(ConnectASGIApplication[Collision]):
         interceptors: Iterable[Interceptor] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = _DEFAULT_CODECS,
         timeout: float | None = None,
         websocket: bool = False,
@@ -81,6 +80,7 @@ class CollisionASGIApplication(ConnectASGIApplication[Collision]):
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
             websocket=websocket,
@@ -127,8 +127,8 @@ class CollisionASGIApplication(ConnectASGIApplication[Collision]):
                 method=MethodInfo(
                     name="Compression",
                     service_name="connectrpc.example.Collision",
-                    input=_GZIP_COMPRESSION_,
-                    output=_GZIP_COMPRESSION_,
+                    input=_GZIP_COMPRESSION,
+                    output=_GZIP_COMPRESSION,
                     idempotency_level=IdempotencyLevel.UNKNOWN,
                     stream_type=StreamType.UNARY,
                 ),
@@ -145,7 +145,8 @@ class CollisionClient(ConnectClient):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
+        compress_min_bytes: int = 0,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
         interceptors: Iterable[Interceptor] = (),
@@ -157,6 +158,7 @@ class CollisionClient(ConnectClient):
             protocol=protocol,
             accept_compression=accept_compression,
             send_compression=send_compression,
+            compress_min_bytes=compress_min_bytes,
             timeout_ms=timeout_ms,
             read_max_bytes=read_max_bytes,
             interceptors=interceptors,
@@ -225,18 +227,18 @@ class CollisionClient(ConnectClient):
         )
     async def compression(
         self,
-        request: _GZIP_COMPRESSION_,
+        request: _GZIP_COMPRESSION,
         *,
         headers: Headers | Mapping[str, str] | None = None, 
         timeout_ms: int | None = None,
-    ) -> _GZIP_COMPRESSION_:
+    ) -> _GZIP_COMPRESSION:
         return await self.execute_unary(
             request=request,
             method=MethodInfo(
                 name="Compression",
                 service_name="connectrpc.example.Collision",
-                input=_GZIP_COMPRESSION_,
-                output=_GZIP_COMPRESSION_,
+                input=_GZIP_COMPRESSION,
+                output=_GZIP_COMPRESSION,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
                 stream_type=StreamType.UNARY,
             ),
@@ -255,7 +257,7 @@ class CollisionSync(Protocol):
     def codecs(self, request: _DEFAULT_CODECS_, ctx: RequestContext[_DEFAULT_CODECS_, _PROTO_BINARY_CODEC_], /) -> _PROTO_BINARY_CODEC_:
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
-    def compression(self, request: _GZIP_COMPRESSION_, ctx: RequestContext[_GZIP_COMPRESSION_, _GZIP_COMPRESSION_], /) -> _GZIP_COMPRESSION_:
+    def compression(self, request: _GZIP_COMPRESSION, ctx: RequestContext[_GZIP_COMPRESSION, _GZIP_COMPRESSION], /) -> _GZIP_COMPRESSION:
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     @classmethod
@@ -271,6 +273,7 @@ class CollisionWSGIApplication(ConnectWSGIApplication[CollisionSync]):
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
+        compress_min_bytes: int = 0,
         codecs: Iterable[Codec] | None = _DEFAULT_CODECS,
         timeout: float | None = None,
     ) -> None:
@@ -280,6 +283,7 @@ class CollisionWSGIApplication(ConnectWSGIApplication[CollisionSync]):
             interceptors=interceptors,
             read_max_bytes=read_max_bytes,
             compressions=compressions,
+            compress_min_bytes=compress_min_bytes,
             codecs=codecs,
             timeout=timeout,
         )
@@ -323,8 +327,8 @@ class CollisionWSGIApplication(ConnectWSGIApplication[CollisionSync]):
                 method=MethodInfo(
                     name="Compression",
                     service_name="connectrpc.example.Collision",
-                    input=_GZIP_COMPRESSION_,
-                    output=_GZIP_COMPRESSION_,
+                    input=_GZIP_COMPRESSION,
+                    output=_GZIP_COMPRESSION,
                     idempotency_level=IdempotencyLevel.UNKNOWN,
                     stream_type=StreamType.UNARY,
                 ),
@@ -341,7 +345,8 @@ class CollisionClientSync(ConnectClientSync):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
+        compress_min_bytes: int = 0,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
         interceptors: Iterable[InterceptorSync] = (),
@@ -353,6 +358,7 @@ class CollisionClientSync(ConnectClientSync):
             protocol=protocol,
             accept_compression=accept_compression,
             send_compression=send_compression,
+            compress_min_bytes=compress_min_bytes,
             timeout_ms=timeout_ms,
             read_max_bytes=read_max_bytes,
             interceptors=interceptors,
@@ -421,18 +427,18 @@ class CollisionClientSync(ConnectClientSync):
         )
     def compression(
         self,
-        request: _GZIP_COMPRESSION_,
+        request: _GZIP_COMPRESSION,
         *,
         headers: Headers | Mapping[str, str] | None = None, 
         timeout_ms: int | None = None,
-    ) -> _GZIP_COMPRESSION_:
+    ) -> _GZIP_COMPRESSION:
         return self.execute_unary(
             request=request,
             method=MethodInfo(
                 name="Compression",
                 service_name="connectrpc.example.Collision",
-                input=_GZIP_COMPRESSION_,
-                output=_GZIP_COMPRESSION_,
+                input=_GZIP_COMPRESSION,
+                output=_GZIP_COMPRESSION,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
                 stream_type=StreamType.UNARY,
             ),

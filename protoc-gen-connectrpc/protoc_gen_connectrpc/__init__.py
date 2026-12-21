@@ -58,8 +58,6 @@ _GOOGLE_PROTOBUF_BINARY_CODEC = _CONNECTRPC_COMPAT.ident("google_protobuf_binary
 _GOOGLE_PROTOBUF_CODECS = _CONNECTRPC_COMPAT.ident("google_protobuf_codecs")
 _CONNECTRPC_COMPRESSION = Module("connectrpc.compression")
 _COMPRESSION = _CONNECTRPC_COMPRESSION.ident("Compression", type_only=True)
-_COMPRESSION_GZIP = Module("connectrpc.compression.gzip")
-_GZIP_COMPRESSION = _COMPRESSION_GZIP.ident("GzipCompression")
 _CONNECTRPC_ERRORS = Module("connectrpc.errors")
 _CONNECT_ERROR = _CONNECTRPC_ERRORS.ident("ConnectError")
 _CONNECTRPC_INTERCEPTOR = Module("connectrpc.interceptor")
@@ -125,7 +123,6 @@ def _generate_file(f: File, desc: DescFile, options: Options) -> None:
     # protobuf=google mode.
     default_codecs = f.ident("_DEFAULT_CODECS")
     proto_binary_codec = f.ident("_PROTO_BINARY_CODEC")
-    gzip_compression = f.ident("_GZIP_COMPRESSION")
     deprecated_alias = f.ident(_DEPRECATED_ALIAS)
 
     f.preamble(desc)
@@ -133,7 +130,6 @@ def _generate_file(f: File, desc: DescFile, options: Options) -> None:
         f.print()
         f.print(default_codecs, " = ", _GOOGLE_PROTOBUF_CODECS, "()")
         f.print(proto_binary_codec, " = ", _GOOGLE_PROTOBUF_BINARY_CODEC, "()")
-        f.print(gzip_compression, " = ", _GZIP_COMPRESSION, "()")
         f.print()
     if any(
         _is_deprecated(s) or any(m.deprecated for m in s.methods) for s in desc.services
@@ -213,6 +209,7 @@ def _generate_async_stubs(f: File, service: DescService, options: Options) -> No
             f.print("interceptors: ", _ITERABLE, "[", _INTERCEPTOR, "] = (),")
             f.print("read_max_bytes: int | None = ", _DEFAULT_READ_MAX_BYTES, ",")
             f.print("compressions: ", _ITERABLE, "[", _COMPRESSION, "] | None = None,")
+            f.print("compress_min_bytes: int = 0,")
             f.print(
                 "codecs: ",
                 _ITERABLE,
@@ -233,6 +230,7 @@ def _generate_async_stubs(f: File, service: DescService, options: Options) -> No
                 f.print("interceptors=interceptors,")
                 f.print("read_max_bytes=read_max_bytes,")
                 f.print("compressions=compressions,")
+                f.print("compress_min_bytes=compress_min_bytes,")
                 f.print("codecs=codecs,")
                 f.print("timeout=timeout,")
                 f.print("websocket=websocket,")
@@ -374,6 +372,7 @@ def _generate_sync_stubs(f: File, service: DescService, options: Options) -> Non
             f.print("interceptors: ", _ITERABLE, "[", _INTERCEPTOR_SYNC, "] = (),")
             f.print("read_max_bytes: int | None = ", _DEFAULT_READ_MAX_BYTES, ",")
             f.print("compressions: ", _ITERABLE, "[", _COMPRESSION, "] | None = None,")
+            f.print("compress_min_bytes: int = 0,")
             f.print(
                 "codecs: ", _ITERABLE, "[", _CODEC, "] | None = ", default_codecs, ","
             )
@@ -385,6 +384,7 @@ def _generate_sync_stubs(f: File, service: DescService, options: Options) -> Non
                 f.print("interceptors=interceptors,")
                 f.print("read_max_bytes=read_max_bytes,")
                 f.print("compressions=compressions,")
+                f.print("compress_min_bytes=compress_min_bytes,")
                 f.print("codecs=codecs,")
                 f.print("timeout=timeout,")
             f.print(")")
@@ -467,7 +467,8 @@ def _print_google_compat_client_init(
         f.print(
             "accept_compression: ", _ITERABLE, "[", _COMPRESSION, "] | None = None,"
         )
-        f.print("send_compression: ", _COMPRESSION, " | None = _GZIP_COMPRESSION,")
+        f.print("send_compression: ", _COMPRESSION, " | None = None,")
+        f.print("compress_min_bytes: int = 0,")
         f.print("timeout_ms: int | None = None,")
         f.print("read_max_bytes: int | None = None,")
         f.print("interceptors: ", _ITERABLE, "[", interceptor_type, "] = (),")
@@ -479,6 +480,7 @@ def _print_google_compat_client_init(
             f.print("protocol=protocol,")
             f.print("accept_compression=accept_compression,")
             f.print("send_compression=send_compression,")
+            f.print("compress_min_bytes=compress_min_bytes,")
             f.print("timeout_ms=timeout_ms,")
             f.print("read_max_bytes=read_max_bytes,")
             f.print("interceptors=interceptors,")
