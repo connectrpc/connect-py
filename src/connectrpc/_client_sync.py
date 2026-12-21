@@ -10,7 +10,7 @@ from connectrpc._protocol_grpc import GRPCClientProtocol, GRPCWebClientProtocol
 
 from . import _client_shared
 from ._codec import proto_binary_codec
-from ._compression import IdentityCompression, _gzip, resolve_compressions
+from ._compression import IdentityCompression, resolve_compressions
 from ._interceptor_sync import (
     BidiStreamInterceptorSync,
     ClientStreamInterceptorSync,
@@ -81,7 +81,7 @@ class ConnectClientSync:
         codec: Codec | None = None,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _gzip,
+        send_compression: Compression | None = None,
         compress_min_bytes: int = 1024,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
@@ -113,7 +113,7 @@ class ConnectClientSync:
             accept_compression: Compression algorithms to accept from the server. If unset,
                                 defaults to gzip. If set to empty, disables response compression.
             send_compression: Compression algorithm to use for sending requests. If unset,
-                              defaults to gzip. If set to None, disables request compression.
+                              requests are not compressed.
             compress_min_bytes: Request messages smaller than this many bytes are sent
                                 uncompressed. If unset, defaults to 1024. If set to 0, every
                                 request message is compressed.

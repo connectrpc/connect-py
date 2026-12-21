@@ -15,7 +15,6 @@ from connectrpc._codegen import google_file_desc
 from connectrpc.client import ConnectClient, ConnectClientSync
 from connectrpc.code import Code
 from connectrpc.compat import google_protobuf_binary_codec, google_protobuf_codecs
-from connectrpc.compression.gzip import GzipCompression
 from connectrpc.errors import ConnectError
 from connectrpc.method import IdempotencyLevel, MethodInfo, StreamType
 from connectrpc.protocol import ProtocolType
@@ -38,7 +37,6 @@ if TYPE_CHECKING:
 
 _DEFAULT_CODECS = google_protobuf_codecs()
 _PROTO_BINARY_CODEC = google_protobuf_binary_codec()
-_GZIP_COMPRESSION = GzipCompression()
 
 _deprecated = deprecated
 
@@ -113,7 +111,7 @@ class DeprecatedServiceClient(ConnectClient):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
         compress_min_bytes: int = 1024,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
@@ -218,7 +216,7 @@ class DeprecatedServiceClientSync(ConnectClientSync):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
         compress_min_bytes: int = 1024,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
@@ -376,7 +374,7 @@ class ServiceWithDeprecatedMethodsClient(ConnectClient):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
         compress_min_bytes: int = 1024,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
@@ -598,7 +596,7 @@ class ServiceWithDeprecatedMethodsClientSync(ConnectClientSync):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
         compress_min_bytes: int = 1024,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,

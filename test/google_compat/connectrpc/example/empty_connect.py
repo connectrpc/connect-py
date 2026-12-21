@@ -14,7 +14,6 @@ from typing import Protocol, TYPE_CHECKING
 from connectrpc._codegen import google_file_desc
 from connectrpc.client import ConnectClient, ConnectClientSync
 from connectrpc.compat import google_protobuf_binary_codec, google_protobuf_codecs
-from connectrpc.compression.gzip import GzipCompression
 from connectrpc.protocol import ProtocolType
 from connectrpc.server import ConnectASGIApplication, ConnectWSGIApplication, DEFAULT_READ_MAX_BYTES, Endpoint, EndpointSync
 from protobuf import DescService
@@ -33,7 +32,6 @@ if TYPE_CHECKING:
 
 _DEFAULT_CODECS = google_protobuf_codecs()
 _PROTO_BINARY_CODEC = google_protobuf_binary_codec()
-_GZIP_COMPRESSION = GzipCompression()
 
 class NoMethods(Protocol):
     """
@@ -90,7 +88,7 @@ class NoMethodsClient(ConnectClient):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
         compress_min_bytes: int = 1024,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,
@@ -159,7 +157,7 @@ class NoMethodsClientSync(ConnectClientSync):
         codec: Codec | None = _PROTO_BINARY_CODEC,
         protocol: ProtocolType = ProtocolType.CONNECT,
         accept_compression: Iterable[Compression] | None = None,
-        send_compression: Compression | None = _GZIP_COMPRESSION,
+        send_compression: Compression | None = None,
         compress_min_bytes: int = 1024,
         timeout_ms: int | None = None,
         read_max_bytes: int | None = None,

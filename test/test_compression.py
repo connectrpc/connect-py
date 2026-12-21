@@ -235,6 +235,41 @@ async def test_compress_min_bytes(
     assert all(size >= (compress_min_bytes or 0) for size in gzip.sizes)
 
 
+_request_compression_headers = (
+    "content-encoding",
+    "connect-content-encoding",
+    "grpc-encoding",
+)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("protocol", _protocols)
+@pytest.mark.parametrize("method", _methods)
+async def test_default_send_compression(protocol: ProtocolType, method: str) -> None:
+    encodings: list[str | None] = []
+
+    class RecordingHaberdasher(Haberdasher):
+        async def make_hat(self, request, ctx):
+            encodings.extend(
+                ctx.request_headers.get(h) for h in _request_compression_headers
+            )
+            return Hat(size=request.inches)
+
+        async def make_similar_hats(self, request, ctx):
+            yield await self.make_hat(request, ctx)
+
+    client = HaberdasherClient(
+        "http://localhost",
+        http_client=Client(
+            ASGITransport(HaberdasherASGIApplication(RecordingHaberdasher()))
+        ),
+        protocol=protocol,
+    )
+    await call(getattr(client, method), Size(inches=10))
+    assert encodings
+    assert all(e in (None, "identity") for e in encodings)
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("method", _methods)
 async def test_mixed_case_request_compression(new_client, method: str) -> None:
