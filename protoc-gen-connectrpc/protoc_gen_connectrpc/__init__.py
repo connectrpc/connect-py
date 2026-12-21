@@ -121,19 +121,24 @@ def _generate(schema: Schema[Options]) -> None:
 
 
 def _generate_file(f: File, desc: DescFile, options: Options) -> None:
+    # Mark private variables with f.ident because they may clash with imports in
+    # protobuf=google mode.
+    default_codecs = f.ident("_DEFAULT_CODECS")
+    proto_binary_codec = f.ident("_PROTO_BINARY_CODEC")
+    gzip_compression = f.ident("_GZIP_COMPRESSION")
+    deprecated_alias = f.ident(_DEPRECATED_ALIAS)
+
     f.preamble(desc)
     if options.protobuf == _ProtobufOption.GOOGLE:
         f.print()
-        f.print(f.ident("_DEFAULT_CODECS"), " = ", _GOOGLE_PROTOBUF_CODECS, "()")
-        f.print(
-            f.ident("_PROTO_BINARY_CODEC"), " = ", _GOOGLE_PROTOBUF_BINARY_CODEC, "()"
-        )
-        f.print(f.ident("_GZIP_COMPRESSION"), " = ", _GZIP_COMPRESSION, "()")
+        f.print(default_codecs, " = ", _GOOGLE_PROTOBUF_CODECS, "()")
+        f.print(proto_binary_codec, " = ", _GOOGLE_PROTOBUF_BINARY_CODEC, "()")
+        f.print(gzip_compression, " = ", _GZIP_COMPRESSION, "()")
         f.print()
     if any(
         _is_deprecated(s) or any(m.deprecated for m in s.methods) for s in desc.services
     ):
-        f.print(f.ident(_DEPRECATED_ALIAS), " = ", _DEPRECATED)
+        f.print(deprecated_alias, " = ", _DEPRECATED)
         f.print()
     for service in desc.services:
         if not options.io or options.io == _IOOption.ASYNC:
