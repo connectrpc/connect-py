@@ -127,6 +127,8 @@ def test_server_async(server: str, cov: Coverage) -> None:
                 "--skip",
                 "**/Protocol:PROTOCOL_GRPC/**",
                 "--skip",
+                "gRPC Malformed Compressed Requests/**",
+                "--skip",
                 "gRPC Proto Sub-Format Requests/**",
                 "--skip",
                 "gRPC Unexpected Requests/**",

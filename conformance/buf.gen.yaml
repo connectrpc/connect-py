@@ -1,6 +1,6 @@
 version: v2
 inputs:
-  - module: buf.build/connectrpc/conformance:v1.0.8
+  - module: buf.build/connectrpc/conformance:v1.0.9
 clean: true
 plugins:
   - local: protoc-gen-py
