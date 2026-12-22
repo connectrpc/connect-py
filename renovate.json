@@ -95,17 +95,6 @@
       "separateMajorMinor": false,
       "ignoreUnstable": false,
       "groupName": "OTel dependencies"
-    },
-    {
-      "matchDatasources": ["golang-version"],
-      "rangeStrategy": "bump",
-      "allowedVersions": "/^1\\.25\\.0$/",
-      "groupName": "Go"
-    },
-    {
-      "matchCategories": ["golang"],
-      "matchDatasources": ["go"],
-      "groupName": "Go dependencies"
     }
   ]
 }
