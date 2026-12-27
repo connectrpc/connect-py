@@ -6,8 +6,11 @@ __all__ = ["IdempotencyLevel", "MethodInfo", "StreamType"]
 
 
 import enum
-from dataclasses import dataclass
-from typing import Generic, TypeVar
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Generic, TypeVar
+
+if TYPE_CHECKING:
+    from protobuf import DescMethod
 
 REQ = TypeVar("REQ")
 RES = TypeVar("RES")
@@ -92,3 +95,11 @@ class MethodInfo(Generic[REQ, RES]):
 
     stream_type: StreamType
     """The [StreamType][] of the method."""
+
+    desc: DescMethod | None = field(default=None, compare=False, repr=False)
+    """The method's descriptor, when the application was built from one.
+
+    Server applications built from a service descriptor set it, so an interceptor
+    can read the method's options from `desc.proto.options`. It is `None` on clients
+    and on applications built from `endpoints`.
+    """

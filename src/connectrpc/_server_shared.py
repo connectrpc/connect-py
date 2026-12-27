@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 from urllib.parse import parse_qs
@@ -13,9 +13,9 @@ from .errors import ConnectError
 from .method import IdempotencyLevel, MethodInfo, StreamType
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 
-    from protobuf import DescMethod
+    from protobuf import DescMethod, DescService
 
     from .request import RequestContext
 
@@ -170,7 +170,33 @@ def method_info(method: DescMethod) -> MethodInfo[Any, Any]:
         output=method.output.type,
         idempotency_level=_idempotency_level(method),
         stream_type=_stream_type(method),
+        desc=method,
     )
+
+
+_E = TypeVar("_E", "Endpoint[Any, Any]", "EndpointSync[Any, Any]")
+
+
+def with_method_descs(
+    endpoints: Mapping[str, _E], desc: DescService | None
+) -> Mapping[str, _E]:
+    """Set the descriptor on endpoint methods that were built without one.
+
+    Code generated in protobuf=google mode overrides `_build_endpoints` and builds
+    each MethodInfo itself, so match its endpoints to the service's methods by path.
+    """
+    if desc is None:
+        return endpoints
+    methods = {method_url(method): method for method in desc.methods}
+    filled: dict[str, _E] = {}
+    for path, endpoint in endpoints.items():
+        method = methods.get(path)
+        if method is None or endpoint.method.desc is not None:
+            filled[path] = endpoint
+        else:
+            info = replace(endpoint.method, desc=method)
+            filled[path] = replace(endpoint, method=info)
+    return filled
 
 
 def _idempotency_level(method: DescMethod) -> IdempotencyLevel:

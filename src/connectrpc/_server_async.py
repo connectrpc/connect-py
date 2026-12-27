@@ -49,6 +49,7 @@ from ._server_shared import (
     method_info,
     method_url,
     parse_query,
+    with_method_descs,
 )
 from ._server_websocket import (
     WebSocketStream,
@@ -1015,7 +1016,10 @@ class ConnectASGIApplication(ABC, Generic[_SVC]):
         resolved_endpoints = (
             self._endpoints(service)
             if self._endpoints is not None
-            else cast("Mapping[str, Endpoint]", self._build_endpoints(service))
+            else cast(
+                "Mapping[str, Endpoint]",
+                with_method_descs(self._build_endpoints(service), self._desc),
+            )
         )
         if self._interceptors:
             resolved_endpoints = {

@@ -193,3 +193,57 @@ async def test_roundtrip_async_unknown_response_field(
         else:
             with pytest.raises(ConnectError, match="notAField"):
                 await client.make_hat(request=Size(inches=10))
+
+
+class _DescRecorder:
+    """A metadata interceptor recording the method descriptor of each RPC."""
+
+    def __init__(self) -> None:
+        self.descs: list[object] = []
+
+    async def on_start(self, ctx) -> None:
+        self.descs.append(ctx.method.desc)
+
+    async def on_end(self, token, ctx, error, /) -> None:
+        pass
+
+    def on_start_sync(self, ctx, /) -> None:
+        self.descs.append(ctx.method.desc)
+
+    def on_end_sync(self, token, ctx, error, /) -> None:
+        pass
+
+
+def _make_hat_desc():
+    return next(m for m in Haberdasher.desc().methods if m.name == "MakeHat")
+
+
+def test_method_desc_sync() -> None:
+    class DescHaberdasherSync(HaberdasherSync):
+        def make_hat(self, request, _ctx):
+            return Hat(size=request.inches, color="green")
+
+    recorder = _DescRecorder()
+    app = HaberdasherWSGIApplication(DescHaberdasherSync(), interceptors=[recorder])
+    with HaberdasherClientSync(
+        "http://localhost", http_client=SyncClient(WSGITransport(app=app))
+    ) as client:
+        client.make_hat(request=Size(inches=10))
+    assert len(recorder.descs) == 1
+    assert recorder.descs[0] is _make_hat_desc()
+
+
+@pytest.mark.anyio
+async def test_method_desc_async() -> None:
+    class DescHaberdasher(Haberdasher):
+        async def make_hat(self, request, _ctx):
+            return Hat(size=request.inches, color="green")
+
+    recorder = _DescRecorder()
+    app = HaberdasherASGIApplication(DescHaberdasher(), interceptors=[recorder])
+    async with HaberdasherClient(
+        "http://localhost", http_client=Client(ASGITransport(app))
+    ) as client:
+        await client.make_hat(request=Size(inches=10))
+    assert len(recorder.descs) == 1
+    assert recorder.descs[0] is _make_hat_desc()

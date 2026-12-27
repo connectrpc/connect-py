@@ -52,6 +52,7 @@ from ._server_shared import (
     method_info,
     method_url,
     parse_query,
+    with_method_descs,
 )
 from ._shared import decode_message, decompress, message_too_large_error, read_capped
 from .code import Code
@@ -343,7 +344,8 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
             self._desc = desc
             self._path = f"/{desc.type_name}"
             endpoints = cast(
-                "Mapping[str, EndpointSync]", self._build_endpoints(service)
+                "Mapping[str, EndpointSync]",
+                with_method_descs(self._build_endpoints(service), desc),
             )
         elif endpoints is not None:
             self._desc = None
