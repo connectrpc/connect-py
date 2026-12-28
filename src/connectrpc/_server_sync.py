@@ -8,9 +8,7 @@ import traceback
 from abc import ABC
 from dataclasses import dataclass, replace
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Generic, TypeVar, cast, overload
-
-from typing_extensions import deprecated
+from typing import TYPE_CHECKING, Generic, TypeVar, cast
 
 from . import _server_shared
 from ._codec import Codec, get_default_codecs
@@ -257,43 +255,11 @@ class _StreamResponse:
 class ConnectWSGIApplication(ABC, Generic[_SVC]):
     """A WSGI application for the Connect protocol."""
 
-    @overload
     def __init__(
         self,
         *,
         service: _SVC,
         desc: DescService,
-        interceptors: Iterable[InterceptorSync] = (),
-        read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
-        compressions: Iterable[Compression] | None = None,
-        compress_min_bytes: int = 0,
-        codecs: Iterable[Codec] | None = None,
-        timeout: float | None = None,
-    ) -> None: ...
-
-    @overload
-    @deprecated(
-        "Pass service and desc instead of endpoints. Regenerate code with the current "
-        "version of protoc-gen-connectrpc."
-    )
-    def __init__(
-        self,
-        *,
-        endpoints: Mapping[str, EndpointSync],
-        interceptors: Iterable[InterceptorSync] = (),
-        read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
-        compressions: Iterable[Compression] | None = None,
-        compress_min_bytes: int = 0,
-        codecs: Iterable[Codec] | None = None,
-        timeout: float | None = None,
-    ) -> None: ...
-
-    def __init__(
-        self,
-        *,
-        service: _SVC | None = None,
-        desc: DescService | None = None,
-        endpoints: Mapping[str, EndpointSync] | None = None,
         interceptors: Iterable[InterceptorSync] = (),
         read_max_bytes: int | None = DEFAULT_READ_MAX_BYTES,
         compressions: Iterable[Compression] | None = None,
@@ -307,8 +273,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
             service: The service instance.
             desc: The descriptor of the service. Method implementations are looked up on the
                 service instance by name using the same conventions as generated code.
-            endpoints: Deprecated, pass service and desc instead. A mapping of URL paths to
-                endpoints.
             interceptors: A sequence of interceptors to apply to the endpoints.
             read_max_bytes: Maximum size of request messages.
             compressions: Supported compression algorithms. If unset, defaults to gzip.
@@ -331,26 +295,9 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         if timeout is not None and not (timeout > 0 and math.isfinite(timeout)):
             msg = f"timeout must be a positive, finite number of seconds, got {timeout}"
             raise ValueError(msg)
-        self._desc: DescService | None
-        self._path: str | None
-        if desc is not None:
-            if endpoints is not None:
-                msg = "only one of desc or endpoints may be provided"
-                raise ValueError(msg)
-            if service is None:
-                msg = "service must be provided with desc"
-                raise ValueError(msg)
-            self._desc = desc
-            self._path = f"/{desc.type_name}"
-            endpoints = cast(
-                "Mapping[str, EndpointSync]", self._build_endpoints(service)
-            )
-        elif endpoints is not None:
-            self._desc = None
-            self._path = None
-        else:
-            msg = "one of desc or endpoints must be provided"
-            raise ValueError(msg)
+        self._desc = desc
+        self._path = f"/{desc.type_name}"
+        endpoints = cast("Mapping[str, EndpointSync]", self._build_endpoints(service))
         self._metadata_interceptors, interceptors = split_leading_metadata_interceptors(
             interceptors
         )
@@ -376,9 +323,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
     @property
     def path(self) -> str:
         """Returns the URL path to mount the application to when serving multiple applications."""
-        if self._path is None:
-            msg = "path must be overridden when constructed with endpoints"
-            raise NotImplementedError(msg)
         return self._path
 
     def _build_endpoints(
@@ -389,9 +333,6 @@ class ConnectWSGIApplication(ABC, Generic[_SVC]):
         This method is overridden by generated code in protobuf=google mode so must have
         a stable API.
         """
-        if self._desc is None:
-            msg = "endpoints cannot be built without desc"
-            raise RuntimeError(msg)
         endpoints: dict[str, _server_shared.EndpointSync] = {}
         for method in self._desc.methods:
             info = method_info(method)
