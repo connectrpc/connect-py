@@ -59,10 +59,10 @@ dev = [
   "pytest-cov==7.1.0",
   "pyvoy==1.6.0",
   "ruff==0.17.8",
-  "tombi==1.12.1",
+  "tombi==1.12.9",
   "ty==1.5.0",
-  "types-grpcio==1.86.1.20261217",
-  "types-protobuf==7.37.0.20261218",
+  "types-grpcio==1.86.1.20261226",
+  "types-protobuf==7.37.0.20261227",
   "uvicorn==0.58.0",
   "websockets==17.4",
 
@@ -73,7 +73,7 @@ dev = [
   # If the below issue is resolved, we can move them back to subprojects and configure
   # our default sync setting as --all-packages.
   # https://github.com/astral-sh/uv/issues/5737
-  "fastapi==0.168.3",
+  "fastapi==0.169.1",
   "opentelemetry-instrumentation-asgi==0.67b2",
   "opentelemetry-instrumentation-wsgi==0.67b2",
   "opentelemetry-sdk==1.46.2",
@@ -96,7 +96,7 @@ test = [
   "zstandard==0.26.0",
 ]
 
-docs = ["mkdocstrings-python==2.0.11", "zensical==0.1.7"]
+docs = ["mkdocstrings-python==2.0.12", "zensical==0.1.8"]
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
