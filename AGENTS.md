@@ -9,4 +9,5 @@ Before making or proposing changes to any public API, open a GitHub issue to des
 proposal and gather feedback.
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
 
-Do not create pull requests for public API changes without a corresponding issue.
+Do not create pull requests for public API changes without a corresponding issue that
+has been accepted.
