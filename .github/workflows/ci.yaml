@@ -111,7 +111,7 @@ jobs:
         if: ${{ !startsWith(matrix.os, 'windows-') }}
         run: uv run poe test-conformance ${{ matrix.coverage == 'cov' && '--cov=connectrpc --cov-report=xml' || '' }}
 
-      - uses: codecov/codecov-action@v7.1.1
+      - uses: codecov/codecov-action@v7.2.0
         if: ${{ matrix.coverage == 'cov' }}
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
